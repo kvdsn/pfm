@@ -57,3 +57,11 @@ Run order for the digest: 1 and 4 for what is official and binding, 2 for early 
 - Read and filter: dates, source name, link, and a one-line "does it affect a one-person BV?" check per item.
 - Fetch politely (once a month, honest client name). Don't work around 403s.
 - FOD, RSVZ and KPMG are HTML lists, so a layout change will break the parse. Make the digest report "source could not be read" instead of staying silent.
+
+## The monthly digest (set up 11 December 2026)
+
+- **Runs on:** the Mac Mini, on the 3rd of each month at 08:00, as a launchd job in the logged-in session. The scripts live in a `tax-digest` folder in the Mini's home folder, outside any repo.
+- **How:** a Python script reads RSVZ, FOD, KPMG and the Accountable feed (honest client name, no workarounds for blocks). Claude Code then writes the digest from those items with no tools: relevant items first, a short "also seen" list, and a "source problems" section that says when a source could not be read.
+- **Where it goes:** one Markdown file per month (for example `2026-12.md`) in a Proton Drive folder, so Proton backs it up. The folder is not in the repo.
+- **Memory:** a small state file lists the links already reported, so each digest only has new items. The first run (December 2026) covered 6 November to 11 December.
+- **Not done:** checking items against the user's own figures (for example the 2026 tax reform).
