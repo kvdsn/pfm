@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>be.vdsn.pfm.tax-digest</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>__HOME__/tax-digest/run.sh</string>
+  </array>
+  <!-- 3rd of each month at 08:00. launchd runs a missed job when the Mac wakes. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Day</key><integer>3</integer>
+    <key>Hour</key><integer>8</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <!-- Only in the GUI login session (auto-login), so claude can use the login keychain. -->
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/be.vdsn.pfm.tax-digest.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/be.vdsn.pfm.tax-digest.log</string>
+</dict>
+</plist>

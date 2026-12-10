@@ -60,8 +60,9 @@ Run order for the digest: 1 and 4 for what is official and binding, 2 for early 
 
 ## The monthly digest (set up 11 December 2026)
 
-- **Runs on:** the Mac Mini, on the 3rd of each month at 08:00, as a launchd job in the logged-in session. The scripts live in a `tax-digest` folder in the Mini's home folder, outside any repo.
+- **Runs on:** the Mac Mini, on the 3rd of each month at 08:00, as a launchd job in the logged-in session. The job is `be.vdsn.pfm.tax-digest`. The scripts are in `scripts/tax-digest/` and are installed into a `tax-digest` folder in the Mini's home folder.
 - **How:** a Python script reads RSVZ, FOD, KPMG and the Accountable feed (honest client name, no workarounds for blocks). Claude Code then writes the digest from those items with no tools: relevant items first, a short "also seen" list, and a "source problems" section that says when a source could not be read.
 - **Where it goes:** one Markdown file per month (for example `2026-12.md`) in a Proton Drive folder, so Proton backs it up. The folder is not in the repo.
 - **Memory:** a small state file lists the links already reported, so each digest only has new items. The first run (December 2026) covered 6 November to 11 December.
+- **Reinstall on the Mini:** copy `scripts/tax-digest/` there and run `./install.sh <digest folder>`. It copies the scripts, stores the folder in a local `config.zsh` (not in the repo), and loads the launchd job without running it.
 - **Not done:** checking items against the user's own figures (for example the 2026 tax reform).
