@@ -9,6 +9,18 @@ from .categories import (
     rename_category,
     set_category_income,
 )
+from .child_support import (
+    add_base,
+    add_payee,
+    child_support,
+    delete_base,
+    delete_payee,
+    list_health_index,
+    list_payees,
+    refresh_health_index,
+    set_health_index,
+    update_payee,
+)
 from .database import (
     ACCOUNT_TYPES,
     AUTOMATIC_BACKUP_LABELS,

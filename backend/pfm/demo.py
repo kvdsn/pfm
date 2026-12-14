@@ -216,6 +216,17 @@ def build_demo(folder: Path, today: Optional[date] = None, seed: int = 7) -> Pat
         "New bicycle", paid_by_dividend=True,
     )
     core.set_budget(database, "personal", ids["personal", "Dining out"], str(today.year), 1500)
+    # Child support: two made-up payees, one base each and manual index months, so the section isn't empty.
+    def months_back(back: int) -> str:
+        index = today.year * 12 + today.month - 1 - back
+        return f"{index // 12}-{index % 12 + 1:02d}"
+
+    co_parent = core.add_payee(database, "Co-parent")["id"]
+    common_account = core.add_payee(database, "Common account")["id"]
+    core.add_base(database, months_back(12), {co_parent: "250,00", common_account: "120,00"},
+                  note="After the agreement")
+    for back in range(14, 0, -1):  # manual figures for the months the base needs, newest last
+        core.set_health_index(database, months_back(back), round(110 + (14 - back) * 0.25, 2))
     return database
 
 

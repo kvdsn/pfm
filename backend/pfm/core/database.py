@@ -196,6 +196,29 @@ CREATE TABLE IF NOT EXISTS forecast_snapshot_lines (
 );
 CREATE INDEX IF NOT EXISTS forecast_snapshot_lines_idx
     ON forecast_snapshot_lines(account_type, month);
+CREATE TABLE IF NOT EXISTS health_index (
+    month TEXT PRIMARY KEY,
+    value REAL NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('statbel', 'manual')),
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS child_support_payees (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    recurring_item_id INTEGER REFERENCES recurring_items(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS child_support_bases (
+    id INTEGER PRIMARY KEY,
+    payee_id INTEGER NOT NULL REFERENCES child_support_payees(id) ON DELETE CASCADE,
+    start_month TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    reference_month TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(payee_id, start_month)
+);
 CREATE TABLE IF NOT EXISTS imports (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id),

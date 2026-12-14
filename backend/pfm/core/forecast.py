@@ -14,6 +14,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Collection, NamedTuple, Optional
 
+from .child_support import forecast_amounts
 from .database import ACCOUNT_TYPES, UNCATEGORIZED, connect, format_money, masked_iban
 from .forecast_settings import (
     ROLES,
@@ -102,6 +103,8 @@ class _Context:
     repayments: dict[str, set[int]] = field(default_factory=dict)  # entity -> transactions of linked repayments
     entities: dict[str, _Entity] = field(default_factory=dict)
     reserves: list[dict[str, Any]] = field(default_factory=list)  # liquidation reserves, filled by _project
+    # child support: recurring item id -> {start: month index, amounts: {month index: cents}}
+    child_support: dict[int, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def months(self) -> range:
@@ -178,6 +181,7 @@ def _load(database_path: Path, today: date) -> _Context:
             int(row[0][:4]) for row in db.execute("SELECT start_date FROM days_off WHERE repeat_weeks = 0")
         }
         context.entities = {name: _load_entity(db, name, today, horizon_end) for name in ACCOUNT_TYPES}
+        context.child_support = forecast_amounts(db, horizon_end.strftime("%Y-%m"))
         context.claims = load_open_claims(db, context.settings["reimbursement_delay_days"])
         context.repayments = _linked_repayments(context, load_repayment_ids(db))
     return context
@@ -205,7 +209,9 @@ def _role(context: _Context, role: str) -> Optional[int]:
 def _recurring_lines(context: _Context, lines: Lines) -> None:
     """Layer 1: each confirmed item's occurrences from its next date, at the schedule amount in force.
 
-    Occurrences before the current month are dropped (a stopped item's overdue ones).
+    A payee's linked item pays the indexed child support amount instead, from the payee's first base
+    month on; a month that can't be computed falls back to the item's own schedule. Occurrences before
+    the current month are dropped (a stopped item's overdue ones).
     """
     horizon_end = _month_end(context.last)
     for entity, data in context.entities.items():
@@ -214,6 +220,7 @@ def _recurring_lines(context: _Context, lines: Lines) -> None:
                 continue
             first = date.fromisoformat(item["next_date"])
             end = date.fromisoformat(item["end_date"]) if item["end_date"] else None
+            support = context.child_support.get(item["id"])
             step, day, count = PERIOD_MONTHS[item["cadence"]], item["day_of_month"] or first.day, 0
             while True:
                 when = first if count == 0 else _add_months(first.replace(day=1), count * step, day)
@@ -223,9 +230,12 @@ def _recurring_lines(context: _Context, lines: Lines) -> None:
                 # From the current month on: the next date follows the last booked payment, so an earlier date
                 # this month is one not imported yet (due after the latest import), not one already paid.
                 if when >= _month_start(context.current):
+                    cents = scheduled_cents(item["_schedule"], when)
+                    if support is not None and (number := _index(when)) >= support["start"]:
+                        cents = support["amounts"].get(number, cents)
                     _add(
                         lines, entity, _index(when), item["category_id"] or data.uncategorized,
-                        scheduled_cents(item["_schedule"], when), "recurring", when, item["merchant"],
+                        cents, "recurring", when, item["merchant"],
                         item["id"],
                     )
 

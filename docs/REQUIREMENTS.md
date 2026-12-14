@@ -74,6 +74,7 @@ How the app behaves, in more detail than the README. [CATEGORIZATION_RULES.md](C
 The forecast runs from the current month to December of next year, or of a later year set in the Baselines settings (up to 9 years ahead), for all entities at once. Years after next year repeat the latest salary schedule, day rate and baselines, and take next year's days off month by month unless they have days off of their own. Each projected line names its source:
 
 - **Recurring payments:** confirmed ones, following their cadence, amount schedule and end date.
+- **Child support:** monthly amounts paid from Personal to payees you name, indexed to the Belgian health index. See the Child support section below.
 - **Planned items:** one-off entries you add. They can be linked across entities.
   - **Booking:** an item is booked against the transaction that paid it, only when you confirm. The app suggests the best match (same sign, within 10% of the amount, booked from 30 days before to 45 days after the planned date, in the item's category or Uncategorized) with Confirm and "Not this one", which suggests the next candidate. Booked items leave the forecast, because the transaction counts; Unbook brings one back. Deleting the transaction or undoing its import unbooks the item.
   - **Overdue:** an unbooked item dated before today counts in the forecast at today's date for 60 days, then drops out. The list shows unbooked items first, earliest date first, then booked ones. Suggestions to confirm show under "Needs attention".
@@ -89,7 +90,7 @@ The forecast runs from the current month to December of next year, or of a later
 - **Baselines:** every other category's median of its last 6 complete months, leaving out recurring payments and one-offs above 3× its typical month. You can mark a category as closed to give it no baseline, or as yearly for lumpy costs such as travel: each month then repeats what that category cost in the same month over the last 12 complete months, with nothing left out as a one-off. A refund month becomes zero, and the other months are scaled so the year still adds up to its total.
 - **Range:** a rolling backtest gives the balance a low and high band.
 
-The Forecast page opens with a summary strip and has three tabs: **Outlook** (year ends, money plan, ways to take money out, corporate tax, director loan), **Check** (forecast vs reality, consulting payments, backtest and one-offs) and **Inputs** (recurring payments, planned items, reimbursements, salary, consulting, balances, baselines, model categories). The left and right arrows switch tabs, N opens the planned-item form on Inputs, and the tab is remembered.
+The Forecast page opens with a summary strip and has three tabs: **Outlook** (year ends, money plan, ways to take money out, corporate tax, director loan), **Check** (forecast vs reality, consulting payments, backtest and one-offs) and **Inputs** (recurring payments, child support, planned items, reimbursements, salary, consulting, balances, baselines, model categories). The left and right arrows switch tabs, N opens the planned-item form on Inputs, and the tab is remembered.
 
 - **Summary:** the end of this year with its range, the lowest month-end closing and its month, the room above the buffer this year (Business), and what needs attention, each opening its panel.
 - **Needs attention:** months with a transfer short, consulting payments late, differing or without VAT, suggested recurring payments waiting for a decision, and a balance more than 31 days old. The tab holding each shows a count.
@@ -115,6 +116,16 @@ The Forecast page also estimates these:
   - **New reserves:** a share of each year's profit after corporate tax (0% by default). Business pays 10% of the reserve on 20 December, and the reserve can be paid out at 9.8% from 1 January, 3 years after the year it was formed (30% before then). Reserves formed earlier keep their own rate.
   - **Payout:** Business pays the withholding, and the net pays down the director loan; no money moves between accounts.
   - **Money plan:** shows the reserve not yet paid out and the director loan at each year end. In Room, net, the part of the room up to the reserve counts at the reserve's rate, the rest at the dividend withholding.
+
+### Child support
+
+A section on the Forecast page's **Inputs** tab shows, month by month, what you pay in child support, indexed to the Belgian health index.
+
+- **Payees:** any number, each with a label you type in, all paid from Personal. The UI is built for two.
+- **Bases:** each payee's amount from a start month on, with a reference index month (the month before the start month by default). A new base applies from its start month; earlier ones stay as history. A month's amount is the base in force × the health index of the month before ÷ the reference index, rounded to the cent.
+- **Health index:** Statbel's figures (base 2013 = 100) download only when you click **Update health index**; nothing of yours is sent. A figure can always be typed in by hand, and a downloaded figure replaces a typed one for the same month. Months whose figure isn't published yet are estimated: the last known index grown by its yearly trend, marked as estimated.
+- **Forecast:** a payee linked to a confirmed recurring payment of Personal pays the indexed amounts from the payee's first base on, keeping the payment's category, day of month and cadence. Payees without a link show in the section but don't change the forecast.
+- **Actuals:** each past month shows what the linked payment actually paid, flagging nothing paid or a difference of a euro or more.
 
 ### Forecast vs reality
 

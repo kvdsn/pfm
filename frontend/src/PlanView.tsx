@@ -29,6 +29,7 @@ import { CorporateTaxSection } from "./CorporateTax";
 import { ReimbursementsSection } from "./Reimbursements";
 import { DirectorLoanSection } from "./DirectorLoan";
 import { ForecastVsReality } from "./ForecastVsReality";
+import { ChildSupportSection } from "./ChildSupportSection";
 
 const UNCATEGORIZED = "Uncategorized";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -1215,6 +1216,14 @@ export function PlanView({
 
       <div role="tabpanel" id="plan-panel-inputs" aria-labelledby="plan-tab-inputs" hidden={tab !== "inputs"} className="plan-tab">
       {recurring}
+
+      {accountType === "personal" && (
+        <ChildSupportSection
+          today={forecast?.today ?? new Date().toLocaleDateString("sv")}
+          onChanged={onChanged}
+          onNotice={onNotice}
+        />
+      )}
 
       <section className="panel plan-panel" aria-label="Planned items">
         <div className="plan-heading-row">

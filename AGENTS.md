@@ -38,6 +38,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `core/imports.py`: staging, committing and undoing imports, accounts, and the accounts overview with its balance check (`_balance_checks`).
   - `core/source_files.py`: copies of imported files, in the backup folder. A failed copy is never fatal.
 - **`core/statements.py`:** card statements and `refresh_card_settlements`. `statement_rows` replays its carried-credit logic for display; keep the two in sync.
+- **`core/child_support.py`:** child support: payees and their bases, the health index (Statbel's figures, downloaded only on the owner's click, or typed in by hand), the monthly indexed schedule with actuals, and the indexed amounts a linked recurring item pays in the forecast.
 - **Transactions and categories:**
   - `core/describe.py`: raw bank texts to a merchant and one detail line.
   - `core/rules.py`: matching, impact preview, and save, apply and delete.
@@ -68,7 +69,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `CategoryCellEditor.tsx`: the inline category autocomplete.
 - **Full pages:**
   - `TriageView.tsx`
-  - `PlanView.tsx`: the Forecast page: a summary strip, then three tabs (Outlook, Check, Inputs; the tab lives in `App.tsx` as `forecastTab`, and every panel stays mounted, hidden when not shown). Settings sections show a summary and open with Edit. It holds `ForecastVsReality.tsx` and `RecurringView.tsx`.
+  - `PlanView.tsx`: the Forecast page: a summary strip, then three tabs (Outlook, Check, Inputs; the tab lives in `App.tsx` as `forecastTab`, and every panel stays mounted, hidden when not shown). Settings sections show a summary and open with Edit. It holds `ForecastVsReality.tsx`, `RecurringView.tsx` and `ChildSupportSection.tsx` (the child support section on Inputs, Personal only).
   - `RulesView.tsx`
   - `CategoriesView.tsx`
   - `AccountsView.tsx`: with `Imports.tsx`, and `Backups.tsx` below it.
@@ -145,7 +146,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - Never put real names, IBANs, card or reference numbers, places, merchants or amounts from the user's data into code, tests, docs or commit messages. Use made-up values.
   - Never commit local paths or the backup folder.
 - **Categorization:** keep the entities' data and rules separate. Ask before adding automatic classifications for ambiguous transactions. Never reapply rules without explicit confirmation.
-- **Privacy:** keep the app local-only, with no external services.
+- **Privacy:** keep the app local-only, with no external services. The one exception is the Statbel health-index download in `core/child_support.py`: it runs only when the owner clicks "Update health index" and sends no data of the owner's.
 - **Docs:** after behavior changes, update the user docs.
   - **README.md:** a short overview.
   - **docs/REQUIREMENTS.md:** behavior rules and defaults.

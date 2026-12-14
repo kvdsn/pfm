@@ -657,3 +657,67 @@ export type PayoutRoutes = {
   existing_reserves?: { gross: string; earliest: string; latest: string } | null;
   threshold?: { salary: string; saving: string } | null;
 };
+
+// --- Child support ---------------------------------------------------------------------
+
+/** A payee child support is paid to, optionally linked to a Personal recurring payment. */
+export type ChildSupportPayee = {
+  id: number;
+  label: string;
+  recurring_item_id: number | null;
+  linked: { id: number; merchant: string; kind: string; cadence: string } | null;
+};
+
+/** One base amount, in force from its start month, indexed from its reference month. */
+export type ChildSupportBase = {
+  id: number;
+  payee_id: number;
+  label: string;
+  start_month: string;
+  amount: string;
+  reference_month: string;
+  note: string;
+};
+
+/** What one linked payee actually paid in a past month, against the expected amount. */
+export type ChildSupportActual = {
+  payee_id: number;
+  expected: string;
+  actual: string;
+  difference: string;
+  flag: "unpaid" | "differs" | null;
+};
+
+/** One month of the schedule: the health index used and, per payee, the indexed amount in cents. */
+export type ChildSupportMonth = {
+  month: string;
+  /** The month whose index applies: the one before, the latest published when paying. */
+  index_month: string;
+  index: number | null;
+  estimated: boolean;
+  rows: {
+    payee_id: number;
+    /** The indexed amount in cents; null when the month can't be computed. */
+    amount: number | null;
+    base_id: number | null;
+    state: "ok" | "no_base" | "index_missing" | "reference_missing";
+    /** The month whose figure is missing, for the two missing states. */
+    missing_month: string | null;
+  }[];
+  total: number | null;
+  actual: ChildSupportActual[] | null;
+};
+
+/** `GET /api/child-support`: the payees, their bases and the monthly indexed amounts. */
+export type ChildSupport = {
+  payees: ChildSupportPayee[];
+  bases: ChildSupportBase[];
+  start: string;
+  end: string;
+  latest_index_month: string | null;
+  latest_index_value: number | null;
+  /** The yearly growth used for months whose figure isn't published yet. */
+  trend: number | null;
+  index_state: "ok" | "index_missing";
+  months: ChildSupportMonth[];
+};

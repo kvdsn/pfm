@@ -271,6 +271,28 @@ class PlannedBooking(BaseModel):
     transaction_id: int
 
 
+class ChildSupportPayeeCreate(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    recurring_item_id: Optional[int] = None
+
+
+class ChildSupportPayeeUpdate(BaseModel):
+    label: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    recurring_item_id: Optional[int] = None  # null clears the link
+
+
+class ChildSupportBaseCreate(BaseModel):
+    start_month: str
+    reference_month: Optional[str] = None
+    note: str = ""
+    # A payee id and its base amount, all set in one call.
+    amounts: dict[int, Union[str, int, float]] = Field(min_length=1)
+
+
+class HealthIndexInput(BaseModel):
+    value: Union[str, int, float]
+
+
 def _validate_period(month: Optional[str], year: Optional[str]) -> None:
     if month is not None and (len(month) != 7 or month[4] != "-"):
         raise HTTPException(status_code=400, detail="Month must use YYYY-MM format")
@@ -568,6 +590,50 @@ def create_app(database_path: Optional[Path] = None, frontend_dist: Path = FRONT
     @app.put("/api/recurring/{item_id}/link")
     def put_recurring_link(item_id: int, payload: RecurringLink) -> dict[str, Any]:
         return core.link_recurring(database_path, payload.account_type, item_id, payload.linked_item_id)
+
+    @app.get("/api/child-support")
+    def get_child_support(start: Optional[str] = None, end: Optional[str] = None) -> dict[str, Any]:
+        return core.child_support(database_path, start, end)
+
+    @app.post("/api/child-support/payees", status_code=201)
+    def post_child_support_payee(payload: ChildSupportPayeeCreate) -> dict[str, Any]:
+        # No safety backup: a single explicit row.
+        return core.add_payee(database_path, payload.label, payload.recurring_item_id)
+
+    @app.patch("/api/child-support/payees/{payee_id}")
+    def patch_child_support_payee(payee_id: int, payload: ChildSupportPayeeUpdate) -> dict[str, Any]:
+        changes = payload.model_dump(exclude_unset=True)
+        # A null label means "unchanged"; only the linked item may clear.
+        changes = {k: v for k, v in changes.items() if v is not None or k == "recurring_item_id"}
+        return core.update_payee(database_path, payee_id, changes)
+
+    @app.delete("/api/child-support/payees/{payee_id}")
+    def delete_child_support_payee(payee_id: int) -> dict[str, str]:
+        core.delete_payee(database_path, payee_id)
+        return {"status": "deleted"}
+
+    @app.post("/api/child-support/bases", status_code=201)
+    def post_child_support_base(payload: ChildSupportBaseCreate) -> list[dict[str, Any]]:
+        # No safety backup: a few explicit rows; earlier bases stay as history.
+        return core.add_base(database_path, payload.start_month, payload.amounts, payload.reference_month, payload.note)
+
+    @app.delete("/api/child-support/bases/{base_id}")
+    def delete_child_support_base(base_id: int) -> dict[str, str]:
+        core.delete_base(database_path, base_id)
+        return {"status": "deleted"}
+
+    @app.get("/api/health-index")
+    def get_health_index() -> list[dict[str, Any]]:
+        return core.list_health_index(database_path)
+
+    @app.put("/api/health-index/{month}")
+    def put_health_index(month: str, payload: HealthIndexInput) -> dict[str, Any]:
+        return core.set_health_index(database_path, month, payload.value)
+
+    @app.post("/api/health-index/refresh")
+    def post_health_index_refresh() -> dict[str, Any]:
+        # The only request that leaves the computer: Statbel's public figures, downloaded on demand.
+        return core.refresh_health_index(database_path)
 
     @app.get("/api/forecast")
     def get_forecast(account_type: AccountType) -> dict[str, Any]:
