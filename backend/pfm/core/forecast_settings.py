@@ -43,6 +43,9 @@ DEFAULTS: dict[str, Any] = {
     "tax_loan_interest": {},
     "tax_benefits_in_kind": {},
     "tax_disallowed": {},
+    # The director's gross remuneration from the payroll, for the reduced-rate check; a year without one uses the
+    # cash paid through the payroll (which includes expense allowances).
+    "tax_gross_remuneration": {},
     # Consulting income in the year of its month of work, director remuneration in the month it pays for.
     "tax_by_month_earned": False,
     # The director loan: Entity transfers to Personal from this date on, with simple interest at this rate.
@@ -103,6 +106,7 @@ YEARLY_TAX_SETTINGS = {
     "tax_loan_interest": "Loan interest",
     "tax_benefits_in_kind": "Benefits in kind",
     "tax_disallowed": "Disallowed costs",
+    "tax_gross_remuneration": "Gross remuneration",
 }
 WHOLE_RANGES = {
     "payment_delay_months": (0, 6),

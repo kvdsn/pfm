@@ -134,6 +134,15 @@ class AsBookedTests(TaxFixture):
         self.settings(tax_benefits_in_kind={"2026": "500"})
         self.assertEqual(self.year()["salary"], "4500.00")
 
+    def test_the_gross_remuneration_of_the_year_replaces_the_cash_for_the_threshold(self):
+        self.book("Pay", "Director remuneration", date(2026, 3, 31), -4000.0)  # cash with expense allowances
+        self.settings(tax_gross_remuneration={"2025": "9.000,00", "2026": "3.600,00"}, tax_benefits_in_kind={"2026": "500"},
+                      tax_reduced_threshold="4.000,00")
+        year = self.year()
+        self.assertEqual((year["salary"], year["eligible"]), ("4100.00", True))
+        self.assertEqual(self.profit(2026)[1]["Director remuneration"], (-400000, False))  # the cost stays the cash
+        self.assertEqual(self.year("2027")["salary"], "0.00")  # no earlier-year fallback: 2027 has no cash either
+
     def test_by_month_earned_moves_consulting_and_early_month_remuneration_to_the_year_earned(self):
         self.book("Client Dec", "Consulting income", date(2026, 1, 30), 12100.0)  # December 2025's work
         self.book("Client Aug", "Consulting income", date(2026, 9, 30), 24200.0)  # August 2026's work

@@ -105,7 +105,7 @@ The Forecast page also estimates these:
   - **Profit as booked:** the profit comes from Business's bank movements. Four optional rules, each off until you fill it in, bring it closer to what the accountant books; the profit breakdown shows each adjustment as its own row:
     - **Recovered VAT:** per category, the share of the VAT on its costs the company recovers; those costs count without it.
     - **Depreciation and loan interest** per year, as costs. Move the loan payments (and purchases the accountant depreciates) to a category left out of the profit.
-    - **Benefits in kind** per year: the books count them as income and as the director's remuneration, so the profit doesn't change, but they count toward the remuneration for the reduced rate, for at most a fifth of the total. **Disallowed costs** per year are added to the profit. A year without a value takes the latest earlier year's.
+    - **Benefits in kind** per year: the books count them as income and as the director's remuneration, so the profit doesn't change, but they count toward the remuneration for the reduced rate, for at most a fifth of the total. That check uses the year's **gross remuneration** from the payroll when you enter it (expense allowances don't count), otherwise what the payroll paid. **Disallowed costs** per year are added to the profit. A year without a value takes the latest earlier year's.
     - **Count by the month earned:** consulting income counts in the year of its month of work (the last months of the forecast's last year at the day rate), and director remuneration paid in the first 7 days of a month counts for the month before.
   - **Settings:** all of these rules are settings, to confirm with your accountant.
 - **Money plan** (Business):

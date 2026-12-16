@@ -23,8 +23,8 @@ function YearEstimate({
   const [showBreakdown, setShowBreakdown] = useState(false);
   const surcharge = Number(year.surcharge_as_planned);
   const rate = year.eligible
-    ? `Reduced rate: salary ${money(year.salary)} ≥ ${money(settings.tax_reduced_threshold)}`
-    : `Standard rate: salary ${money(year.salary)} < ${money(settings.tax_reduced_threshold)}`;
+    ? `Reduced rate: remuneration ${money(year.salary)} ≥ ${money(settings.tax_reduced_threshold)}`
+    : `Standard rate: remuneration ${money(year.salary)} < ${money(settings.tax_reduced_threshold)}`;
   const advised = year.deadlines.some((row) => !row.past && Number(row.advised) > 0);
   return (
     <div className="tax-year" role="group" aria-label={`Corporate tax ${year.year}`}>

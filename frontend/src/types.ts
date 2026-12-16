@@ -426,6 +426,8 @@ export type ForecastSettings = {
   tax_loan_interest?: Record<string, string>;
   tax_benefits_in_kind?: Record<string, string>;
   tax_disallowed?: Record<string, string>;
+  /** The payroll's gross remuneration per year, for the reduced-rate check only (no fallback to earlier years). */
+  tax_gross_remuneration?: Record<string, string>;
   /** Consulting income by month of work, director remuneration by payroll month. */
   tax_by_month_earned?: boolean;
   /** Director loan: the day Entity transfers start to count as the loan, and the simple interest rate in percent. */

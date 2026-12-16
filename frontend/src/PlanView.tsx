@@ -120,6 +120,7 @@ const TAX_YEAR_COLUMNS = [
   ["tax_loan_interest", "Loan interest"],
   ["tax_benefits_in_kind", "Benefits in kind"],
   ["tax_disallowed", "Disallowed costs"],
+  ["tax_gross_remuneration", "Gross remuneration"],
 ] as const;
 type TaxYearKey = (typeof TAX_YEAR_COLUMNS)[number][0];
 type TaxYearRow = { year: string } & Record<TaxYearKey, string>;
@@ -1026,7 +1027,8 @@ export function PlanView({
     {
       kind: "taxYears", label: "Amounts as booked, per year",
       help: "From the annual accounts or the accountant's forecast; a year without a row takes the latest earlier one. "
-        + "With depreciation and loan interest here, move the loan payments and purchases the accountant depreciates (a computer, a car) to categories left out of the profit.",
+        + "With depreciation and loan interest here, move the loan payments and purchases the accountant depreciates (a computer, a car) to categories left out of the profit. "
+        + "Gross remuneration (the payroll's gross, without expense allowances) is only for the reduced-rate check, and only for its own year; without it the check uses what the payroll paid.",
     },
     {
       kind: "checkbox", key: "tax_by_month_earned",

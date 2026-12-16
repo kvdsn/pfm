@@ -68,7 +68,7 @@ def _unpaid_at_horizon(context: _Context, year: int) -> list[tuple[int, int]]:
 
 
 def _profit(context: _Context, lines: dict[str, Any], year: int) -> tuple[int, list[dict[str, Any]], int]:
-    """(profit, breakdown rows, director remuneration as a positive cost) for a calendar year.
+    """(profit, breakdown rows, director remuneration for the reduced-rate threshold) for a calendar year.
 
     Business's booked counted transactions plus the projected lines of the year's remaining months, without the
     VAT, corporate tax, dividend, transfer and liquidation reserve categories or the excluded ones; consulting
@@ -110,8 +110,10 @@ def _profit(context: _Context, lines: dict[str, Any], year: int) -> tuple[int, l
             salary -= cents
         name = data.categories[category_id][0]
         totals[name] = totals.get(name, 0) + cents
-    # The books count benefits in kind as income and as the director's remuneration, so the profit doesn't move;
-    # they count toward the reduced-rate threshold, for at most a fifth of the total remuneration.
+    # The reduced-rate threshold looks at the gross remuneration from the payroll when known (the cash paid through
+    # the payroll includes expense allowances) plus the benefits in kind, which count for at most a fifth of the
+    # total. The books count benefits in kind as income and as remuneration alike, so the profit doesn't move.
+    salary = settings["tax_gross_remuneration"].get(year, salary)
     in_kind = tax_for_year(settings["tax_benefits_in_kind"], year)
     salary += min(in_kind, max(salary, 0) // 4)
     adjustments = dict(zip(ADJUSTMENTS, (

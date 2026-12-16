@@ -177,6 +177,7 @@ class ForecastSettingsUpdate(BaseModel):
     tax_loan_interest: Optional[dict[str, Union[str, int, float, None]]] = None
     tax_benefits_in_kind: Optional[dict[str, Union[str, int, float, None]]] = None
     tax_disallowed: Optional[dict[str, Union[str, int, float, None]]] = None
+    tax_gross_remuneration: Optional[dict[str, Union[str, int, float, None]]] = None
     tax_by_month_earned: Optional[bool] = None
     loan_start: Optional[str] = None
     loan_interest_rate: Optional[float] = None

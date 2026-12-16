@@ -488,7 +488,7 @@ describe("PlanView corporate tax", () => {
     await renderView("business", "outlook");
     const tax = section("Corporate tax");
     const year = within(tax.getByRole("group", { name: "Corporate tax 2026" }));
-    expect(year.getByText(/Reduced rate: salary € 52\.000,00 ≥ € 51\.000,00/)).toBeInTheDocument();
+    expect(year.getByText(/Reduced rate: remuneration € 52\.000,00 ≥ € 51\.000,00/)).toBeInTheDocument();
     expect(year.getByText(/Estimated tax/).parentElement).toHaveTextContent("€ 18.000,00");
     expect(year.queryByRole("table", { name: "Profit breakdown 2026" })).not.toBeInTheDocument();
     fireEvent.click(year.getByRole("button", { name: /Show the profit breakdown/ }));
@@ -535,6 +535,7 @@ describe("PlanView corporate tax", () => {
     expect(calls("PUT")[0][1].json).toEqual({
       tax_vat_recovered: { 44: 50 },
       tax_depreciation: { 2026: "16.000,00" }, tax_loan_interest: {}, tax_benefits_in_kind: { 2026: "6000" }, tax_disallowed: {},
+      tax_gross_remuneration: {},
       tax_by_month_earned: true,
     });
   });
