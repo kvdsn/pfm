@@ -113,7 +113,7 @@ The Forecast page also estimates these:
   - **Automatic interest:** with "Plan the interest automatically each 31 December" on (and the two interest categories chosen), the forecast projects each year's payment from the loan start's year on: the year's interest less what is booked or planned in the interest category that year. It follows the forecast's transfers and counts as Business income in the profit, so unpaid interest stays 0.
 - **Liquidation reserve** (Business, settings to confirm with your accountant):
   - **Existing reserves:** each with its gross amount, the date it can be paid out at the low rate, and that rate.
-  - **New reserves:** a share of each year's profit after corporate tax (0% by default). Business pays 10% of the reserve on 20 December, and the reserve can be paid out at 9.8% from 1 January, 3 years after the year it was formed (30% before then). Reserves formed earlier keep their own rate.
+  - **New reserves:** a share of each year's profit after corporate tax (0% by default). Business pays 10% of the reserve with the next year's assessment, planned on 20 December of that year (last year's reserve tax comes with its settlement, which you plan as a planned item), and the reserve can be paid out at 9.8% from 1 January, 3 years after the year it was formed (30% before then). Reserves formed earlier keep their own rate.
   - **Payout:** Business pays the withholding, and the net pays down the director loan; no money moves between accounts.
   - **Money plan:** shows the reserve not yet paid out and the director loan at each year end. In Room, net, the part of the room up to the reserve counts at the reserve's rate, the rest at the dividend withholding.
 

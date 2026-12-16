@@ -23,17 +23,27 @@ class ReserveFixture(MoneyPlanFixture):
 
 
 class FormingTests(ReserveFixture):
+    def tax_lines(self):
+        return [(m, line) for m, line in self.reserve_lines() if line["category"] == "Liquidation reserve tax"]
+
     def test_the_tax_line_comes_from_the_profit_after_tax_and_the_share(self):
         self.settings(reserve_share=50)
-        after_tax = self.after_tax("2027")
+        after_tax = self.after_tax("2026")
         self.assertGreater(after_tax, 0)
         reserve = round(Decimal(after_tax) * Decimal("0.5") / Decimal("1.1"))
-        tax_lines = [(m, line) for m, line in self.reserve_lines() if line["category"] == "Liquidation reserve tax"]
-        december = [line for m, line in tax_lines if m == "2027-12"][0]
+        # The 2026 reserve's tax comes with the next year's assessment, planned on 20 December 2027.
+        december = [line for m, line in self.tax_lines() if m == "2027-12"][0]
         self.assertEqual(december["date"], "2027-12-20")
+        self.assertEqual(december["detail"], "Tax on the 2026 liquidation reserve")
         self.assertEqual(parse_money(december["amount"]), -round(Decimal(reserve) / 10))
         # The profit is unchanged by the new categories.
-        self.assertEqual(self.after_tax("2027"), after_tax)
+        self.assertEqual(self.after_tax("2026"), after_tax)
+
+    def test_no_tax_is_planned_in_the_year_the_reserve_is_formed_or_after_the_horizon(self):
+        self.settings(reserve_share=50)
+        self.assertEqual([m for m, _ in self.tax_lines()], ["2027-12"])
+        self.end_year(2028)
+        self.assertEqual([m for m, _ in self.tax_lines()], ["2027-12", "2028-12"])
 
     def test_nothing_is_formed_at_share_zero(self):
         self.assertEqual(self.reserve_lines(), [])
@@ -43,7 +53,9 @@ class FormingTests(ReserveFixture):
         self.settings(reserve_share=50)
         core.add_planned(self.database, "business", "2027-06-10", "-900000", self.cat["business", "Tools"], "Big cost")
         self.assertLess(self.after_tax("2027"), 0)
-        self.assertFalse([m for m, line in self.reserve_lines() if m.startswith("2027") and line["category"] == "Liquidation reserve tax"])
+        self.end_year(2028)
+        # A 2027 reserve's tax would come on 20 December 2028; only the 2026 reserve's (December 2027) is there.
+        self.assertEqual([line["detail"] for m, line in self.tax_lines()], ["Tax on the 2026 liquidation reserve"])
 
     def test_without_the_role_categories_nothing_is_added_and_the_assumptions_say_so(self):
         self.settings(reserve_share=50, roles={"reserve_tax": None, "reserve_withholding": None})

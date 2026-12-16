@@ -2,7 +2,8 @@
 one, the tax on forming it and the payouts that pay down the director loan (art. 184quater WIB 92, small
 companies). An estimate from settings to confirm with the accountant, not tax advice. Money is integer cents.
 
-Forming a reserve R costs R x (1 + tax rate) of the profit after corporate tax. A reserve formed on the accounts
+Forming a reserve R costs R x (1 + tax rate) of the profit after corporate tax; the tax comes with the next year's
+assessment, so it is planned on 20 December of the year after. A reserve formed on the accounts
 of year Y can be paid out at the low rate from 1 January of Y + wait + 1. Payout: Business withholds
 gross x rate and credits the net to the director's current account, so no money moves between bank accounts.
 """
@@ -61,16 +62,20 @@ def project_reserves(context: _Context, lines: dict[str, Any], assumptions: list
             gross = _round_cents(Decimal(after_tax) * share / 100 / (1 + tax_rate / 100))
             if gross <= 0:
                 continue
-            day = date(year, 12, 20)
-            _add(lines, "business", _index(day), tax_cid, -_round_cents(Decimal(gross) * tax_rate / 100), "reserve", day,
-                 f"Tax on the {year} liquidation reserve")
+            # The tax comes with the next year's assessment; it is planned on 20 December of that year.
+            day = date(year + 1, 12, 20)
+            if day <= horizon_end:
+                _add(lines, "business", _index(day), tax_cid, -_round_cents(Decimal(gross) * tax_rate / 100), "reserve",
+                     day, f"Tax on the {year} liquidation reserve")
             reserves.append({
                 "label": f"{year} reserve", "gross": gross, "rate": Decimal(str(settings["reserve_payout_rate"])),
                 "formed": year, "payout": date(year + settings["reserve_wait_years"] + 1, 1, 1),
             })
         assumptions.append(
             f"A reserve of {share:g}% of each year's profit after corporate tax is formed, taxed at "
-            f"{Decimal(str(settings['reserve_tax_rate'])):g}% on 20 December, payable after {settings['reserve_wait_years']} years."
+            f"{Decimal(str(settings['reserve_tax_rate'])):g}% with the next year's assessment (planned on 20 December of "
+            f"that year), payable after {settings['reserve_wait_years']} years. The tax on last year's reserve comes with "
+            "its corporate tax settlement: plan that as a planned item."
         )
     for reserve in reserves:
         if reserve["payout"] > horizon_end:
