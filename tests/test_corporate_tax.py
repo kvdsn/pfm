@@ -2,7 +2,8 @@ import unittest
 from datetime import date
 
 from backend.pfm import core
-from backend.pfm.core.corporate_tax import _advice, _deadline_slot, _surcharge
+from backend.pfm.core.corporate_tax import _advice, _deadline_slot, _profit, _surcharge
+from backend.pfm.core.forecast import _expected_invoice, _load, _projection
 from backend.pfm.core.forecast_settings import load_settings
 from tests.test_forecast import BUSINESS, TODAY, ForecastFixture
 
@@ -84,6 +85,79 @@ class ProfitTests(TaxFixture):
         # Booked 6,000 plus the projected salary of October (current month) to December: 3 x 1,000.
         self.assertEqual(year["salary"], "9000.00")
         self.assertEqual(year["profit"], "-9000.00")
+
+
+class AsBookedTests(TaxFixture):
+    """The rules that bring the bank's movements to the profit as the accountant books it."""
+
+    def profit(self, year):
+        context = _load(self.database, TODAY)
+        profit, rows, salary = _profit(context, _projection(context)[0], year)
+        return profit, {row["category"]: (row["cents"], row["adjustment"]) for row in rows}, salary
+
+    def test_recovered_vat_lowers_the_costs_of_its_categories_as_its_own_row(self):
+        self.book("Shop", "Tools", date(2026, 5, 10), -1210.0)
+        self.book("Shop refund", "Tools", date(2026, 6, 10), 121.0)
+        self.settings(tax_vat_recovered={str(self.cat["business", "Tools"]): 100})
+        profit, rows, _ = self.profit(2026)
+        self.assertEqual(rows["Tools"], (-108900, False))
+        self.assertEqual(rows["Recovered VAT"], (18900, True))  # 210 recovered, 21 given back with the refund
+        self.assertEqual(profit, -90000)
+        self.settings(tax_vat_recovered={str(self.cat["business", "Tools"]): 50})
+        self.assertEqual(self.profit(2026)[1]["Recovered VAT"], (9450, True))
+        breakdown = self.year()["breakdown"]
+        self.assertEqual(breakdown[-1], {"category": "Recovered VAT", "amount": "94.50", "adjustment": True})
+
+    def test_yearly_amounts_count_with_the_latest_earlier_year_as_fallback(self):
+        self.book_year()  # profit 90,000 with the loan excluded
+        self.settings(
+            tax_profit_excluded=[self.cat["business", "Loan"]],
+            tax_depreciation={"2025": "1.000,00", "2027": 500}, tax_loan_interest={"2026": "300"},
+            tax_benefits_in_kind={"2024": 200}, tax_disallowed={"2026": "50,00", "2028": ""},
+        )
+        profit, rows, salary = self.profit(2026)
+        # Benefits in kind are income and remuneration alike: no change to the profit, only to the remuneration.
+        self.assertEqual((profit, salary), (9000000 - 100000 - 30000 + 5000, 600000 + 20000))
+        names = ("Depreciation", "Loan interest", "Benefits in kind", "Benefits in kind as remuneration", "Disallowed costs")
+        self.assertEqual([rows[name] for name in names],
+                         [(-100000, True), (-30000, True), (20000, True), (-20000, True), (5000, True)])
+        self.assertEqual(self.profit(2027)[1]["Depreciation"], (-50000, True))
+        self.assertNotIn("Depreciation", self.profit(2024)[1])
+        self.assertEqual(self.year()["profit"], "88750.00")
+
+    def test_benefits_in_kind_count_toward_the_threshold_for_at_most_a_fifth(self):
+        self.book("Pay", "Director remuneration", date(2026, 3, 31), -4000.0)
+        self.settings(tax_benefits_in_kind={"2026": "3.000,00"}, tax_reduced_threshold="5.000,00")
+        year = self.year()
+        # 3,000 in kind against 4,000 in cash: at most a fifth of the total, so 1,000 counts.
+        self.assertEqual((year["salary"], year["eligible"]), ("5000.00", True))
+        self.settings(tax_benefits_in_kind={"2026": "500"})
+        self.assertEqual(self.year()["salary"], "4500.00")
+
+    def test_by_month_earned_moves_consulting_and_early_month_remuneration_to_the_year_earned(self):
+        self.book("Client Dec", "Consulting income", date(2026, 1, 30), 12100.0)  # December 2025's work
+        self.book("Client Aug", "Consulting income", date(2026, 9, 30), 24200.0)  # August 2026's work
+        self.book("Pay Dec", "Director remuneration", date(2026, 1, 3), -1000.0)  # December 2025's payroll
+        self.book("Pay Mar", "Director remuneration", date(2026, 3, 31), -2000.0)
+        self.assertEqual(self.profit(2026), (2700000, {"Consulting income": (3000000, False), "Director remuneration": (-300000, False)}, 300000))
+        self.settings(tax_by_month_earned=True)
+        self.assertEqual(self.profit(2026), (1800000, {"Consulting income": (2000000, False), "Director remuneration": (-200000, False)}, 200000))
+        self.assertEqual(self.profit(2025), (900000, {"Consulting income": (1000000, False), "Director remuneration": (-100000, False)}, 100000))
+        self.assertIn("month of work", " ".join(self.year()["assumptions"]))
+
+    def test_by_month_earned_counts_the_months_paid_after_the_horizon_at_the_day_rate(self):
+        core.set_day_rate(self.database, "2026-01-01", 800)
+        self.book("Client Aug", "Consulting income", date(2026, 9, 30), 1210.0)  # August 2026's work; delay 1 month
+        self.settings(tax_by_month_earned=True)
+        context = _load(self.database, TODAY)
+        net = lambda work: round(_expected_invoice(context, work)[2] * 100 / 121)
+        # 2026: August as booked, September to November paid in 2026, December paid in January 2027.
+        self.assertEqual(self.profit(2026)[1]["Consulting income"][0], 100000 + sum(net(2026 * 12 + m) for m in range(8, 12)))
+        # 2027, the last year: December's work is paid in January 2028, after the horizon, and still counts.
+        self.assertEqual(self.profit(2027)[1]["Consulting income"][0], sum(net(2027 * 12 + m) for m in range(12)))
+        self.assertIn("paid after the forecast", " ".join(self.year("2027")["assumptions"]))
+        self.settings(tax_by_month_earned=False)
+        self.assertEqual(self.profit(2027)[1]["Consulting income"][0], sum(net(2026 * 12 + 11 + m) for m in range(12)))
 
 
 class PrepaymentTests(TaxFixture):
@@ -228,6 +302,33 @@ class SettingsAndApiTests(TaxFixture):
             with self.assertRaises(ValueError, msg=bad):
                 self.settings(**bad)
 
+    def test_booked_profit_settings_are_validated_and_formatted(self):
+        tools = self.cat["business", "Tools"]
+        settings = core.get_settings(self.database)
+        self.assertEqual([settings[key] for key in ("tax_vat_recovered", "tax_depreciation", "tax_by_month_earned")], [{}, {}, False])
+        settings = self.settings(tax_vat_recovered={str(tools): 40.5}, tax_depreciation={"2026": "16.000,50", "2025": 100},
+                                 tax_by_month_earned=True)
+        self.assertEqual(settings["tax_vat_recovered"], {str(tools): 40.5})
+        self.assertEqual(settings["tax_depreciation"], {"2025": "100.00", "2026": "16000.50"})
+        self.assertEqual(self.loaded()["tax_depreciation"], {2025: 10000, 2026: 1600050})
+        self.assertEqual(self.settings(tax_depreciation={"2026": ""})["tax_depreciation"], {})
+        for bad in ({"tax_vat_recovered": {str(tools): 101}}, {"tax_vat_recovered": {str(self.cat["personal", "Salary"]): 50}},
+                    {"tax_vat_recovered": [tools]}, {"tax_depreciation": {"26": 100}}, {"tax_loan_interest": {"2026": "-5"}},
+                    {"tax_benefits_in_kind": {"2026": "abc"}}, {"tax_disallowed": [100]}, {"tax_by_month_earned": "yes"}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.settings(**bad)
+
+    def test_recovered_vat_follows_a_merge_and_a_removal(self):
+        loan, tools = self.cat["business", "Loan"], self.cat["business", "Tools"]
+        shop = core.add_category(self.database, "business", "Shop")["id"]
+        self.settings(tax_vat_recovered={str(loan): 50, str(tools): 100})
+        core.merge_categories(self.database, "business", loan, tools)
+        self.assertEqual(core.get_settings(self.database)["tax_vat_recovered"], {str(tools): 100})  # the target's own share wins
+        core.merge_categories(self.database, "business", tools, shop)
+        self.assertEqual(core.get_settings(self.database)["tax_vat_recovered"], {str(shop): 100})
+        core.remove_category(self.database, shop)
+        self.assertEqual(core.get_settings(self.database)["tax_vat_recovered"], {})
+
     def test_excluded_categories_follow_a_merge_and_a_removal(self):
         loan, tools = self.cat["business", "Loan"], self.cat["business", "Tools"]
         self.settings(tax_profit_excluded=[loan, tools])
@@ -243,6 +344,11 @@ class SettingsAndApiTests(TaxFixture):
         self.assertEqual([y["year"] for y in body["years"]], [str(date.today().year), str(date.today().year + 1)])
         self.assertEqual(self.client.post("/api/forecast/corporate-tax/1999/apply").status_code, 400)
         self.assertEqual(self.client.put("/api/forecast/settings", json={"tax_base_rate": 30}).status_code, 400)
+        response = self.client.put("/api/forecast/settings", json={
+            "tax_vat_recovered": {str(self.cat["business", "Tools"]): 100}, "tax_loan_interest": {"2026": "1.000,00"},
+            "tax_by_month_earned": True,
+        })
+        self.assertEqual((response.status_code, response.json()["tax_loan_interest"]), (200, {"2026": "1000.00"}))
         year = str(date.today().year)
         self.assertEqual(self.client.post(f"/api/forecast/corporate-tax/{year}/apply").status_code, 200)
 

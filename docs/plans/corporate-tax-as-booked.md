@@ -44,12 +44,14 @@ the loan interest.
 ### 3. Amounts that never reach the bank
 
 - New settings, per year, latest earlier year as fallback like rule 2:
-  - `tax_benefits_in_kind` `{year: cents}`: income in the books for the director's private use of the company's
-    building and car (the payroll overview lists them per month). Counts as income, row "Benefits in kind".
+  - `tax_benefits_in_kind` `{year: cents}`: the director's private use of the company's building and car (the
+    payroll overview lists them per month). Built: the books count them as other operating income **and** as
+    remuneration (the accountant's VA4 forecast shows remuneration above the cash payroll by more than them in
+    both years), so they don't move the profit: rows "Benefits in kind" and "Benefits in kind as remuneration".
+    They do count toward the reduced-rate threshold, for at most a fifth of the total remuneration (confirmed
+    with Partena, BNP Paribas Fortis and KBC articles on the 2026 rules).
   - `tax_disallowed` `{year: cents}`: costs the tax office doesn't accept, added to the taxable profit, row
     "Disallowed costs".
-- Before using benefits in kind for the reduced-rate check (director remuneration threshold), confirm with a
-  sourced web search whether they count toward it; until then the check stays on cash remuneration.
 
 ### 4. Count by the month earned
 

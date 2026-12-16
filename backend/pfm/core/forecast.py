@@ -300,6 +300,23 @@ def _days_worked(context: _Context, year: int, month: int) -> float:
     return max(0.0, len(working_days(year, month)) - off)
 
 
+def _first_unpaid_work(context: _Context) -> int:
+    """The first month of work no consulting payment has paid for yet."""
+    delay = context.settings["payment_delay_months"]
+    paid = _consulting_payments(context)
+    return max((_work_month(t["date"], delay) for t in paid), default=context.current - delay - 1) + 1
+
+
+def _expected_invoice(context: _Context, work: int) -> tuple[float, int, int]:
+    """(days worked, day rate, invoice including VAT in cents) for a month of work, by the day-rate model.
+    Needs at least one day rate."""
+    year, month = work // 12, work % 12 + 1
+    days = _days_worked(context, year, month)
+    rate = day_rate_on(context.rates, date(year, month, 1))
+    invoice = _round_cents(Decimal(str(days)) * rate * (100 + Decimal(str(context.settings["vat_rate"]))) / 100)
+    return days, rate, invoice
+
+
 def _consulting_lines(context: _Context, lines: Lines, assumptions: list[str]) -> None:
     """Layers 3 and 4: projected consulting payments, and the VAT on them and on the latest actual one."""
     cid, settings = _role(context, "consulting_income"), context.settings
@@ -310,21 +327,18 @@ def _consulting_lines(context: _Context, lines: Lines, assumptions: list[str]) -
         return
     paid = _consulting_payments(context)
     delay = settings["payment_delay_months"]
-    start = max((_work_month(t["date"], delay) for t in paid), default=context.current - delay - 1) + 1
     vat_cid = _role(context, "vat")
     payments: list[tuple[date, int]] = []
-    for work in range(start, context.last - delay + 1):
-        year, month = work // 12, work % 12 + 1
-        days = _days_worked(context, year, month)
-        rate = day_rate_on(context.rates, date(year, month, 1))
-        invoice = _round_cents(Decimal(str(days)) * rate * (100 + Decimal(str(settings["vat_rate"]))) / 100)
+    for work in range(_first_unpaid_work(context), context.last - delay + 1):
+        days, rate, invoice = _expected_invoice(context, work)
         if invoice <= 0:
             continue
         pay_month = work + delay
         paid_on = max(last_working_day(pay_month // 12, pay_month % 12 + 1), context.today)
         payments.append((paid_on, invoice))
         _add(lines, "business", _index(paid_on), cid, invoice, "consulting", paid_on,
-             f"{MONTH_NAMES[month - 1]} {year}: {days:g} days × {_euros(rate)}")
+             f"{MONTH_NAMES[work % 12]} {work // 12}: {days:g} days × {_euros(rate)}")
+        lines["business"][_index(paid_on)][-1]["work"] = work  # the month of work it pays for
     if vat_cid is None or settings["vat_rate"] <= 0:
         return
     if paid:

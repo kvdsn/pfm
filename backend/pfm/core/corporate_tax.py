@@ -9,8 +9,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .database import connect, format_money, parse_money
-from .forecast import _add, _Context, _index, _load, _projection, _role, _round_cents
-from .forecast_settings import load_settings
+from .forecast import (
+    FIRST_DAYS_OF_MONTH, _add, _Context, _expected_invoice, _first_unpaid_work, _index, _load, _month_start, _projection, _role,
+    _round_cents, _work_month,
+)
+from .forecast_settings import load_settings, tax_for_year
 from .planned import _unlink
 from .recurring import _now
 
@@ -34,11 +37,45 @@ def _deadline_slot(day: date) -> Optional[int]:
     return None
 
 
-def _profit(context: _Context, lines: dict[str, Any], year: int) -> tuple[int, dict[str, int], int]:
-    """(profit, per-category result by name, director remuneration as a positive cost) for a calendar year.
+# The adjustments that bring the bank's movements to the profit the accountant books, in breakdown order.
+ADJUSTMENTS = (
+    "Recovered VAT", "Depreciation", "Loan interest", "Benefits in kind", "Benefits in kind as remuneration",
+    "Disallowed costs",
+)
+
+
+def _earned_year(context: _Context, category_id: int, day: date, work: Optional[int]) -> int:
+    """The year an entry counts in. With `tax_by_month_earned`, consulting income counts in the year of its month
+    of work and director remuneration paid in the first days of a month in the month before."""
+    settings = context.settings
+    if settings["tax_by_month_earned"]:
+        if category_id == _role(context, "consulting_income"):
+            return (work if work is not None else _work_month(day, settings["payment_delay_months"])) // 12
+        if category_id == _role(context, "salary_business"):
+            return _work_month(day, 0) // 12
+    return day.year
+
+
+def _unpaid_at_horizon(context: _Context, year: int) -> list[tuple[int, int]]:
+    """With `tax_by_month_earned`, for the forecast's last year: (category, invoice) for its months of work that
+    are paid after the horizon, so have no projected line, from the day-rate model."""
+    cid, delay = _role(context, "consulting_income"), context.settings["payment_delay_months"]
+    if not context.settings["tax_by_month_earned"] or year != context.last // 12 or cid is None or not context.rates:
+        return []
+    first = max(_first_unpaid_work(context), context.last - delay + 1)
+    return [(cid, invoice) for work in range(first, context.last + 1)
+            if work // 12 == year and (invoice := _expected_invoice(context, work)[2]) > 0]
+
+
+def _profit(context: _Context, lines: dict[str, Any], year: int) -> tuple[int, list[dict[str, Any]], int]:
+    """(profit, breakdown rows, director remuneration as a positive cost) for a calendar year.
 
     Business's booked counted transactions plus the projected lines of the year's remaining months, without the
-    VAT, corporate tax, dividend, transfer and liquidation reserve categories or the excluded ones; consulting income net of VAT.
+    VAT, corporate tax, dividend, transfer and liquidation reserve categories or the excluded ones; consulting
+    income net of VAT. Then the owner's rules for the profit as booked: the VAT recovered on costs, depreciation
+    and loan interest, benefits in kind (as income and as remuneration alike, so only the reduced-rate threshold
+    moves) and disallowed costs, and counting by the month earned. Each breakdown row is {category, cents,
+    adjustment}: a category's total, or an adjustment (ADJUSTMENTS).
     """
     data = context.entities["business"]
     settings = context.settings
@@ -47,24 +84,48 @@ def _profit(context: _Context, lines: dict[str, Any], year: int) -> tuple[int, d
     }
     left_out |= set(settings["tax_profit_excluded"])
     consulting, salary_role = _role(context, "consulting_income"), _role(context, "salary_business")
-    entries = [(t["category_id"], t["cents"]) for t in data.transactions if t["date"].year == year]
+    entries = [(t["category_id"], t["cents"]) for t in data.transactions
+               if _earned_year(context, t["category_id"], t["date"], None) == year]
     entries += [
         (line["category_id"], line["amount"])
-        for month, month_lines in lines["business"].items() if month // 12 == year for line in month_lines
+        for month, month_lines in lines["business"].items() for line in month_lines
+        if _earned_year(context, line["category_id"], line["date"] or _month_start(month), line.get("work")) == year
     ]
-    divisor = 100 + Decimal(str(settings["vat_rate"]))
-    breakdown: dict[str, int] = {}
+    entries += _unpaid_at_horizon(context, year)
+    vat_rate = Decimal(str(settings["vat_rate"]))
+    divisor = 100 + vat_rate
+    shares = settings["tax_vat_recovered"]
+    totals: dict[str, int] = {}
+    recovered = Decimal(0)
     salary = 0
     for category_id, cents in entries:
         if category_id in left_out:
             continue
         if category_id == consulting:
             cents = _round_cents(Decimal(cents) * 100 / divisor)
+        elif shares.get(category_id):
+            # A refund in the category gives back its VAT too, so the share applies to the signed amount.
+            recovered -= Decimal(cents) * vat_rate / divisor * Decimal(str(shares[category_id])) / 100
         if category_id == salary_role:
             salary -= cents
         name = data.categories[category_id][0]
-        breakdown[name] = breakdown.get(name, 0) + cents
-    return sum(breakdown.values()), breakdown, salary
+        totals[name] = totals.get(name, 0) + cents
+    # The books count benefits in kind as income and as the director's remuneration, so the profit doesn't move;
+    # they count toward the reduced-rate threshold, for at most a fifth of the total remuneration.
+    in_kind = tax_for_year(settings["tax_benefits_in_kind"], year)
+    salary += min(in_kind, max(salary, 0) // 4)
+    adjustments = dict(zip(ADJUSTMENTS, (
+        _round_cents(recovered),
+        -tax_for_year(settings["tax_depreciation"], year),
+        -tax_for_year(settings["tax_loan_interest"], year),
+        in_kind,
+        -in_kind,
+        tax_for_year(settings["tax_disallowed"], year),
+    )))
+    rows = [{"category": name, "cents": cents, "adjustment": False}
+            for name, cents in sorted(totals.items(), key=lambda pair: (-abs(pair[1]), pair[0]))]
+    rows += [{"category": name, "cents": cents, "adjustment": True} for name, cents in adjustments.items() if cents]
+    return sum(totals.values()) + sum(adjustments.values()), rows, salary
 
 
 def _tax(settings: dict[str, Any], profit: int, eligible: bool) -> int:
@@ -138,12 +199,19 @@ def _estimate(context: _Context, lines: dict[str, Any], year: int) -> dict[str, 
         assumptions.append("No corporate tax category is chosen in the settings, so no prepayments are counted.")
     if not remaining:
         assumptions.append(f"The prepayments for {year} are closed: the last deadline has passed.")
+    if settings["tax_by_month_earned"]:
+        assumptions.append(
+            "Consulting income counts in the year of its month of work, and director remuneration paid in the first "
+            f"{FIRST_DAYS_OF_MONTH} days of a month counts for the month before."
+        )
+        if _unpaid_at_horizon(context, year):
+            assumptions.append(f"The months of work of {year} paid after the forecast count at the expected day-rate amount.")
     return {
         "year": str(year), "profit": format_money(profit), "eligible": eligible, "salary": format_money(salary),
         "tax": format_money(tax),
         "breakdown": [
-            {"category": name, "amount": format_money(cents)}
-            for name, cents in sorted(breakdown.items(), key=lambda pair: (-abs(pair[1]), pair[0]))
+            {"category": row["category"], "amount": format_money(row["cents"]), "adjustment": row["adjustment"]}
+            for row in breakdown
         ],
         "deadlines": [
             {"date": day.isoformat(), "prepaid": format_money(prepaid[slot]), "planned": format_money(planned[slot]),

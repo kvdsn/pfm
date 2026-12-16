@@ -102,6 +102,11 @@ The Forecast page also estimates these:
   - **Rate:** 20% on the first €100,000 and 25% above, when the year's salary reaches €51,000; otherwise 25%.
   - **Prepayments:** for the deadlines of 10 April, 10 July, 10 October and 20 December, with the surcharge for prepaying too little.
   - **Advice:** advised prepayments, which can replace that year's future corporate tax planned items.
+  - **Profit as booked:** the profit comes from Business's bank movements. Four optional rules, each off until you fill it in, bring it closer to what the accountant books; the profit breakdown shows each adjustment as its own row:
+    - **Recovered VAT:** per category, the share of the VAT on its costs the company recovers; those costs count without it.
+    - **Depreciation and loan interest** per year, as costs. Move the loan payments (and purchases the accountant depreciates) to a category left out of the profit.
+    - **Benefits in kind** per year: the books count them as income and as the director's remuneration, so the profit doesn't change, but they count toward the remuneration for the reduced rate, for at most a fifth of the total. **Disallowed costs** per year are added to the profit. A year without a value takes the latest earlier year's.
+    - **Count by the month earned:** consulting income counts in the year of its month of work (the last months of the forecast's last year at the day rate), and director remuneration paid in the first 7 days of a month counts for the month before.
   - **Settings:** all of these rules are settings, to confirm with your accountant.
 - **Money plan** (Business):
   - **Buffer target:** months of costs at each year end, each in force until the next one you set.

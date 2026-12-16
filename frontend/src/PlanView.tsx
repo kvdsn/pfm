@@ -103,16 +103,47 @@ type Field =
   | { kind: "yearly"; label: string }
   /** The Business categories left out of the tax profit. */
   | { kind: "excluded"; label: string }
+  /** The share of the VAT on each Business category's costs that the company recovers. */
+  | { kind: "vatRecovered"; label: string; help?: string }
+  /** The per-year amounts of the profit as booked: depreciation, loan interest, benefits in kind, disallowed costs. */
+  | { kind: "taxYears"; label: string; help?: string }
   /** The categories the models book in, for the given roles. */
   | { kind: "roles"; roles: ForecastRole[] };
 
 type Draft = Record<string, unknown>;
 type BufferRow = { year: string; months: string };
 type ReserveRow = { label: string; amount: string; payable: string; rate: string };
+type VatRow = { category: string; share: string };
+/** The per-year tax settings, each a column of the year table: setting, column label. */
+const TAX_YEAR_COLUMNS = [
+  ["tax_depreciation", "Depreciation"],
+  ["tax_loan_interest", "Loan interest"],
+  ["tax_benefits_in_kind", "Benefits in kind"],
+  ["tax_disallowed", "Disallowed costs"],
+] as const;
+type TaxYearKey = (typeof TAX_YEAR_COLUMNS)[number][0];
+type TaxYearRow = { year: string } & Record<TaxYearKey, string>;
 const fieldId = (field: Field) => (
-  field.kind === "closed" || field.kind === "yearly" || field.kind === "excluded" || field.kind === "roles" || field.kind === "buffer" || field.kind === "reserves"
-    ? field.kind : String(field.key)
+  "key" in field ? String(field.key) : field.kind
 );
+
+function taxYearRows(settings: ForecastSettings): TaxYearRow[] {
+  const years = new Set(TAX_YEAR_COLUMNS.flatMap(([key]) => Object.keys(settings[key] ?? {})));
+  return [...years].sort().map((year) => ({
+    year,
+    ...Object.fromEntries(TAX_YEAR_COLUMNS.map(([key]) => [key, settings[key]?.[year] ?? ""])),
+  }) as TaxYearRow);
+}
+
+/** A message for a draft the server can't be told about, or "" when it can be sent. */
+function draftError(fields: Field[], draft: Draft): string {
+  if (fields.some((field) => field.kind === "taxYears")) {
+    const years = (draft.taxYears as TaxYearRow[]).map((row) => row.year.trim()).filter(Boolean);
+    const twice = years.find((year, index) => years.indexOf(year) !== index);
+    if (twice) return `${twice} is listed twice in the amounts as booked: keep one row per year.`;
+  }
+  return "";
+}
 
 function initialDraft(fields: Field[], settings: ForecastSettings, accountType: AccountType): Draft {
   const draft: Draft = {};
@@ -121,6 +152,9 @@ function initialDraft(fields: Field[], settings: ForecastSettings, accountType: 
     else if (field.kind === "yearly") draft.yearly = [...(settings.yearly_categories?.[accountType] ?? [])].sort((a, b) => a - b);
     else if (field.kind === "excluded") draft.excluded = [...settings.tax_profit_excluded].sort((a, b) => a - b);
     else if (field.kind === "roles") draft.roles = Object.fromEntries(field.roles.map((role) => [role, settings.roles[role]]));
+    else if (field.kind === "vatRecovered") {
+      draft.vatRecovered = Object.entries(settings.tax_vat_recovered ?? {}).map(([category, share]): VatRow => ({ category, share: String(share) }));
+    } else if (field.kind === "taxYears") draft.taxYears = taxYearRows(settings);
     else if (field.kind === "buffer") draft.buffer = settings.buffer_months.map((row): BufferRow => ({ year: String(row.year), months: String(row.months) }));
     else if (field.kind === "reserves") {
       draft.reserves = (settings.liquidation_reserves ?? []).map((row): ReserveRow => ({
@@ -145,6 +179,18 @@ function changesOf(fields: Field[], draft: Draft, initial: Draft, accountType: A
       const before = initial.roles as Record<string, number | null>;
       const after = draft.roles as Record<string, number | null>;
       changes.roles = Object.fromEntries(Object.keys(after).filter((role) => after[role] !== before[role]).map((role) => [role, after[role]]));
+    } else if (field.kind === "vatRecovered") {
+      changes.tax_vat_recovered = Object.fromEntries((draft.vatRecovered as VatRow[])
+        .filter((row) => row.category !== "")
+        .map((row) => {
+          const text = row.share.trim();
+          return [row.category, text !== "" && !Number.isNaN(Number(text)) ? Number(text) : text];
+        }));
+    } else if (field.kind === "taxYears") {
+      const rows = (draft.taxYears as TaxYearRow[]).filter((row) => Object.values(row).some((text) => text.trim() !== ""));
+      for (const [key] of TAX_YEAR_COLUMNS) {
+        changes[key] = Object.fromEntries(rows.filter((row) => row[key].trim() !== "").map((row) => [row.year.trim(), row[key].trim()]));
+      }
     } else if (field.kind === "buffer") {
       const asNumber = (text: string) => (text !== "" && !Number.isNaN(Number(text)) ? Number(text) : text);
       changes.buffer_months = (draft.buffer as BufferRow[])
@@ -187,6 +233,11 @@ function SettingsForm({
   const set = (id: string, value: unknown) => setDraft((current) => ({ ...current, [id]: value }));
   const choices = categories.filter((category) => category.name !== UNCATEGORIZED);
   const save = async () => {
+    const problem = draftError(fields, draft);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -290,6 +341,68 @@ function SettingsForm({
             </fieldset>
           );
         }
+        if (field.kind === "vatRecovered") {
+          const rows = draft.vatRecovered as VatRow[];
+          const update = (index: number, patch: Partial<VatRow>) =>
+            set("vatRecovered", rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+          return (
+            <fieldset key="vatRecovered">
+              <legend>{field.label}</legend>
+              {field.help && <p className="muted small">{field.help}</p>}
+              <div className="plan-buffer">
+                {rows.map((row, index) => (
+                  <div className="plan-buffer-row" key={index}>
+                    <label>Category
+                      <select value={row.category} onChange={(event) => update(index, { category: event.target.value })}>
+                        <option value="">Choose a category</option>
+                        {choices
+                          .filter((category) => String(category.id) === row.category || !rows.some((other) => other.category === String(category.id)))
+                          .map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                      </select>
+                    </label>
+                    <label>VAT recovered (%)
+                      <input type="text" inputMode="decimal" value={row.share} onChange={(event) => update(index, { share: event.target.value })} />
+                    </label>
+                    <button type="button" className="button secondary" aria-label={`Remove VAT share ${index + 1}`} onClick={() => set("vatRecovered", rows.filter((_, at) => at !== index))}>Remove</button>
+                  </div>
+                ))}
+                <div>
+                  <button type="button" className="button secondary" onClick={() => set("vatRecovered", [...rows, { category: "", share: "100" }])}>Add category</button>
+                </div>
+              </div>
+            </fieldset>
+          );
+        }
+        if (field.kind === "taxYears") {
+          const rows = draft.taxYears as TaxYearRow[];
+          const update = (index: number, patch: Partial<TaxYearRow>) =>
+            set("taxYears", rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+          const blank = { year: "", ...Object.fromEntries(TAX_YEAR_COLUMNS.map(([key]) => [key, ""])) } as TaxYearRow;
+          return (
+            <fieldset key="taxYears">
+              <legend>{field.label}</legend>
+              {field.help && <p className="muted small">{field.help}</p>}
+              <div className="plan-buffer">
+                {rows.map((row, index) => (
+                  <div className="plan-buffer-row plan-reserve-row" key={index}>
+                    <label>Year
+                      <input type="text" inputMode="numeric" value={row.year} onChange={(event) => update(index, { year: event.target.value })} />
+                    </label>
+                    {TAX_YEAR_COLUMNS.map(([key, label]) => (
+                      <label key={key}>{label}
+                        <input type="text" inputMode="decimal" value={row[key]} onChange={(event) => update(index, { [key]: event.target.value })} />
+                      </label>
+                    ))}
+                    <button type="button" className="button secondary" aria-label={`Remove year ${index + 1}`} onClick={() => set("taxYears", rows.filter((_, at) => at !== index))}>Remove</button>
+                  </div>
+                ))}
+                <div>
+                  <button type="button" className="button secondary" onClick={() => set("taxYears", [...rows, blank])}>Add year</button>
+                </div>
+              </div>
+            </fieldset>
+          );
+        }
         if (field.kind === "buffer") {
           const rows = draft.buffer as BufferRow[];
           const update = (index: number, patch: Partial<BufferRow>) =>
@@ -348,6 +461,14 @@ function summaryPart(field: Field, settings: ForecastSettings, accountType: Acco
     case "closed": return plural(settings.closed_categories[accountType].length, "closed category").replace(/ys$/, "ies");
     case "yearly": return plural((settings.yearly_categories?.[accountType] ?? []).length, "yearly category").replace(/ys$/, "ies");
     case "excluded": return `${settings.tax_profit_excluded.length} categories left out of the profit`;
+    case "vatRecovered": {
+      const count = Object.keys(settings.tax_vat_recovered ?? {}).length;
+      return count ? `VAT recovered in ${plural(count, "category").replace(/ys$/, "ies")}` : "No recovered VAT";
+    }
+    case "taxYears": {
+      const years = taxYearRows(settings).map((row) => row.year);
+      return years.length ? `Amounts as booked: ${years.length === 1 ? years[0] : `${years[0]}–${years[years.length - 1]}`}` : "No amounts as booked";
+    }
     case "roles": return `${field.roles.filter((role) => settings.roles[role] !== null).length} of ${field.roles.length} categories set`;
     case "checkbox": return `${field.label.split(":")[0]}: ${settings[field.key] ? "yes" : "no"}`;
     case "select": {
@@ -898,6 +1019,19 @@ export function PlanView({
     { kind: "number", key: "tax_base_rate", label: "Base rate for prepayments (%)", help: "Set every year; the credits and the surcharge follow from it" },
     { kind: "checkbox", key: "tax_surcharge_applies", label: "The surcharge applies" },
     { kind: "excluded", label: "Left out of the profit, besides VAT, corporate tax and transfers" },
+    {
+      kind: "vatRecovered", label: "VAT the company recovers on costs",
+      help: "The costs of these categories count without this share of their VAT, as the books count them.",
+    },
+    {
+      kind: "taxYears", label: "Amounts as booked, per year",
+      help: "From the annual accounts or the accountant's forecast; a year without a row takes the latest earlier one. "
+        + "With depreciation and loan interest here, move the loan payments and purchases the accountant depreciates (a computer, a car) to categories left out of the profit.",
+    },
+    {
+      kind: "checkbox", key: "tax_by_month_earned",
+      label: "Count by the month earned: consulting income in the year of its month of work, remuneration paid in the first days of a month for the month before",
+    },
   ], []);
   const loanFields: Field[] = useMemo(() => [
     { kind: "text", key: "loan_start", label: "Loan starts on", help: "Entity transfers from this date count as the loan" },

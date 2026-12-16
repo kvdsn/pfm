@@ -419,6 +419,15 @@ export type ForecastSettings = {
   tax_surcharge_applies: boolean;
   /** Business categories left out of the tax profit, beyond the always-excluded ones. */
   tax_profit_excluded: number[];
+  /** The profit as the accountant books it: {Business category id: percent of the VAT on its costs recovered}. */
+  tax_vat_recovered?: Record<string, number>;
+  /** Per year {"YYYY": amount}; a year without one takes the latest earlier year's. */
+  tax_depreciation?: Record<string, string>;
+  tax_loan_interest?: Record<string, string>;
+  tax_benefits_in_kind?: Record<string, string>;
+  tax_disallowed?: Record<string, string>;
+  /** Consulting income by month of work, director remuneration by payroll month. */
+  tax_by_month_earned?: boolean;
   /** Director loan: the day Entity transfers start to count as the loan, and the simple interest rate in percent. */
   loan_start: string;
   loan_interest_rate: number;
@@ -458,7 +467,8 @@ export type CorporateTaxYear = {
   eligible: boolean;
   salary: string;
   tax: string;
-  breakdown: { category: string; amount: string }[];
+  /** A category's total, or an adjustment to the profit as booked (recovered VAT, depreciation and the like). */
+  breakdown: { category: string; amount: string; adjustment?: boolean }[];
   deadlines: TaxDeadline[];
   prepaid_total: string;
   planned_total: string;

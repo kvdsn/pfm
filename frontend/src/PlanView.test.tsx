@@ -518,6 +518,41 @@ describe("PlanView corporate tax", () => {
     expect(calls("PUT")[0][1].json).toEqual({ tax_base_rate: 3.5, tax_surcharge_applies: false, tax_profit_excluded: [44] });
   });
 
+  it("saves the rules for the profit as booked", async () => {
+    await renderView("business", "outlook");
+    edit("Corporate tax");
+    const rules = section("Corporate tax");
+    fireEvent.click(rules.getByRole("button", { name: "Add category" }));
+    fireEvent.change(rules.getByLabelText("Category"), { target: { value: "44" } });
+    fireEvent.change(rules.getByLabelText("VAT recovered (%)"), { target: { value: "50" } });
+    fireEvent.click(rules.getAllByRole("button", { name: "Add year" }).at(-1)!);
+    fireEvent.change(rules.getByLabelText("Year"), { target: { value: "2026" } });
+    fireEvent.change(rules.getByLabelText("Depreciation"), { target: { value: "16.000,00" } });
+    fireEvent.change(rules.getByLabelText("Benefits in kind"), { target: { value: "6000" } });
+    fireEvent.click(rules.getByLabelText(/Count by the month earned/));
+    fireEvent.click(rules.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls("PUT")).toHaveLength(1));
+    expect(calls("PUT")[0][1].json).toEqual({
+      tax_vat_recovered: { 44: 50 },
+      tax_depreciation: { 2026: "16.000,00" }, tax_loan_interest: {}, tax_benefits_in_kind: { 2026: "6000" }, tax_disallowed: {},
+      tax_by_month_earned: true,
+    });
+  });
+
+  it("refuses a year listed twice in the amounts as booked, keeping what was typed", async () => {
+    await renderView("business", "outlook");
+    edit("Corporate tax");
+    const rules = section("Corporate tax");
+    const addYear = () => fireEvent.click(rules.getAllByRole("button", { name: "Add year" }).at(-1)!);
+    addYear();
+    addYear();
+    rules.getAllByLabelText("Year").forEach((input) => fireEvent.change(input, { target: { value: "2026" } }));
+    fireEvent.click(rules.getByRole("button", { name: "Save" }));
+    expect(await rules.findByRole("alert")).toHaveTextContent("2026 is listed twice");
+    expect(calls("PUT")).toHaveLength(0);
+    expect(rules.getAllByLabelText("Year").map((input) => (input as HTMLInputElement).value)).toEqual(["2026", "2026"]);
+  });
+
   it("asks before replacing the planned items, then applies the advice", async () => {
     await renderView("business", "outlook");
     const tax = section("Corporate tax");

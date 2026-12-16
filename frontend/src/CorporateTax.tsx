@@ -41,8 +41,8 @@ function YearEstimate({
             <thead><tr><th>Category</th><th className="numeric">Profit</th></tr></thead>
             <tbody>
               {year.breakdown.map((row) => (
-                <tr key={row.category}>
-                  <td className="truncate-cell">{row.category}</td>
+                <tr key={`${row.adjustment ? "adjustment" : "category"}-${row.category}`} className={row.adjustment ? "tax-adjustment" : undefined}>
+                  <td className="truncate-cell">{row.category}{row.adjustment && <span className="muted"> · as booked</span>}</td>
                   <td className={`numeric ${Number(row.amount) < 0 ? "negative" : "positive"}`}>{money(row.amount)}</td>
                 </tr>
               ))}

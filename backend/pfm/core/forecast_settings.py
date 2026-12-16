@@ -35,6 +35,16 @@ DEFAULTS: dict[str, Any] = {
     "tax_base_rate": 3,
     "tax_surcharge_applies": True,
     "tax_profit_excluded": [],
+    # The tax profit as the accountant books it (each rule is off until filled in):
+    # {business category id: percent of the VAT on its costs the company recovers}.
+    "tax_vat_recovered": {},
+    # {year: cents}; a year without a value takes the latest earlier year's.
+    "tax_depreciation": {},
+    "tax_loan_interest": {},
+    "tax_benefits_in_kind": {},
+    "tax_disallowed": {},
+    # Consulting income in the year of its month of work, director remuneration in the month it pays for.
+    "tax_by_month_earned": False,
     # The director loan: Entity transfers to Personal from this date on, with simple interest at this rate.
     "loan_start": "2026-01-01",
     "loan_interest_rate": 3.5,
@@ -86,6 +96,13 @@ PERCENT_SETTINGS = {
     "reserve_early_rate": ("Early reserve payout rate", 0, 100),
     "credit_interest_rate": ("Current account interest rate", 0, 20),
     "interest_withholding_rate": ("Interest withholding rate", 0, 99),
+}
+# The per-year tax amounts, with the label their errors use.
+YEARLY_TAX_SETTINGS = {
+    "tax_depreciation": "Depreciation",
+    "tax_loan_interest": "Loan interest",
+    "tax_benefits_in_kind": "Benefits in kind",
+    "tax_disallowed": "Disallowed costs",
 }
 WHOLE_RANGES = {
     "payment_delay_months": (0, 6),
@@ -173,6 +190,9 @@ def load_settings(db: sqlite3.Connection) -> dict[str, Any]:
     stored = _stored(db)
     settings = {key: stored.get(key, default) for key, default in DEFAULTS.items()}
     settings["tax_profit_excluded"] = list(settings["tax_profit_excluded"])
+    settings["tax_vat_recovered"] = {int(cid): share for cid, share in settings["tax_vat_recovered"].items()}
+    for key in YEARLY_TAX_SETTINGS:
+        settings[key] = {int(year): int(cents) for year, cents in settings[key].items()}
     settings["buffer_months"] = [dict(entry) for entry in settings["buffer_months"]]
     settings["liquidation_reserves"] = [dict(entry) for entry in settings["liquidation_reserves"]]
     saved_roles = stored.get("roles", {})
@@ -197,7 +217,17 @@ def get_settings(database_path: Path) -> dict[str, Any]:
     with connect(database_path) as db:
         settings = load_settings(db)
     reserves = [{**entry, "amount": format_money(entry["amount"])} for entry in settings["liquidation_reserves"]]
-    return {**settings, **{key: format_money(settings[key]) for key in MONEY_SETTINGS}, "liquidation_reserves": reserves}
+    yearly = {key: {str(year): format_money(cents) for year, cents in sorted(settings[key].items())} for key in YEARLY_TAX_SETTINGS}
+    return {
+        **settings, **{key: format_money(settings[key]) for key in MONEY_SETTINGS}, "liquidation_reserves": reserves,
+        **yearly, "tax_vat_recovered": {str(cid): share for cid, share in sorted(settings["tax_vat_recovered"].items())},
+    }
+
+
+def tax_for_year(by_year: dict[int, int], year: int) -> int:
+    """A per-year tax amount: the year's own, else the latest earlier year's, else 0."""
+    earlier = [known for known in by_year if known <= year]
+    return by_year[max(earlier)] if earlier else 0
 
 
 def _end_year(value: Any) -> int:
@@ -236,6 +266,28 @@ def _reserves(value: Any) -> list[dict[str, Any]]:
     return sorted(found, key=lambda entry: (entry["payable"], entry["label"]))
 
 
+def _tax_year(value: Any, label: str) -> int:
+    text = str(value).strip()
+    if not (len(text) == 4 and text.isdigit()) or not 2000 <= int(text) <= 2200:
+        raise ValueError(f"{label}: the year must have four digits, from 2000 to 2200 (got {value!r})")
+    return int(text)
+
+
+def _yearly_amounts(value: Any, label: str) -> dict[str, int]:
+    """{year: amount} as stored: {"YYYY": cents}; an empty amount drops the year."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be listed per year")
+    found: dict[int, int] = {}
+    for year, amount in value.items():
+        number = _tax_year(year, label)
+        if amount is None or (isinstance(amount, str) and not amount.strip()):
+            continue
+        found[number] = _nonnegative_cents(amount, f"{label} for {number}")
+        if found[number] < 0:
+            raise ValueError(f"{label} for {number} can't be negative")
+    return {str(year): found[year] for year in sorted(found)}
+
+
 def _check_category(db: sqlite3.Connection, account_type: str, category_id: Any, label: str) -> int:
     row = None if isinstance(category_id, bool) or not isinstance(category_id, int) else db.execute(
         "SELECT account_type FROM categories WHERE id = ?", (category_id,)
@@ -266,6 +318,21 @@ def _validated_changes(db: sqlite3.Connection, changes: dict[str, Any], current:
             if not isinstance(value, list):
                 raise ValueError("Excluded categories must be a list of category ids")
             valid[key] = sorted({_check_category(db, "business", cid, "An excluded category") for cid in value})
+        elif key == "tax_vat_recovered":
+            if not isinstance(value, dict):
+                raise ValueError("Recovered VAT must be a percent per category")
+            shares: dict[int, Union[int, float]] = {}
+            for cid, share in value.items():
+                number = int(cid) if isinstance(cid, str) and cid.strip().isdigit() else cid
+                category_id = _check_category(db, "business", number, "A category with recovered VAT")
+                shares[category_id] = _number(share, "Recovered VAT (%)", 0, 100)
+            valid[key] = {str(cid): shares[cid] for cid in sorted(shares)}
+        elif key in YEARLY_TAX_SETTINGS:
+            valid[key] = _yearly_amounts(value, YEARLY_TAX_SETTINGS[key])
+        elif key == "tax_by_month_earned":
+            if not isinstance(value, bool):
+                raise ValueError("Count by the month earned must be true or false")
+            valid[key] = value
         elif key == "forecast_end_year":
             valid[key] = _end_year(value)
         elif key == "buffer_months":
@@ -337,6 +404,12 @@ def remap_settings_category(db: sqlite3.Connection, source_id: int, target_id: O
         _save(db, "tax_profit_excluded", list(dict.fromkeys(
             target_id if cid == source_id else cid for cid in settings["tax_profit_excluded"] if cid != source_id or target_id
         )))
+    shares = settings["tax_vat_recovered"]
+    if source_id in shares:
+        moved = shares.pop(source_id)
+        if target_id is not None:
+            shares.setdefault(target_id, moved)  # the target's own share wins
+        _save(db, "tax_vat_recovered", {str(cid): share for cid, share in sorted(shares.items())})
 
 
 # --- Salary schedules --------------------------------------------------------------------

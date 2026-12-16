@@ -56,7 +56,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `core/forecast.py` also builds Business's `money_plan` (buffer target and room per year). The horizon is `forecast_end_year`.
   - `core/liquidation_reserve.py`: reserves formed and paid out (lines with source `reserve`, run after the later-year corporate tax); payouts are movements of the director loan (`loan_movements` in `core/director_loan.py`, shared with the money plan).
   - `core/payout_routes.py`: the ways to take money out, compared per 1,000 net (`GET /api/forecast/payout-routes`).
-  - `core/planned.py` (including purchases paid by dividend: three lines sharing `dividend_group`; booking against transactions and the match suggestions), `core/corporate_tax.py`, `core/director_loan.py` and `core/reimbursements.py`: the remaining models.
+  - `core/planned.py` (including purchases paid by dividend: three lines sharing `dividend_group`; booking against transactions and the match suggestions), `core/corporate_tax.py` (its `_profit` adds the owner's rules for the profit as booked: recovered VAT, depreciation, loan interest, benefits in kind (income and remuneration alike: only the reduced-rate threshold moves), disallowed costs, and counting by the month earned via `_work_month`), `core/director_loan.py` and `core/reimbursements.py`: the remaining models.
 
 **Frontend** (`frontend/src`):
 - **`App.tsx`:** global state, the page switch, the Forecast switch (`pfm.showForecast` in localStorage), and every global keyboard shortcut. Its data loading is in `dataHooks.ts` (report, transactions, balance history, budgets, forecast vs reality), each with a guard against late responses.

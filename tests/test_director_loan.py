@@ -70,7 +70,7 @@ class InterestTests(LoanFixture):
         self.assertEqual(business["linked"]["id"], personal["id"])
         # Business counts it as income in its taxable profit.
         tax = core.corporate_tax(self.database, TODAY)["years"][0]
-        self.assertIn({"category": "Director loan interest", "amount": "350.00"}, tax["breakdown"])
+        self.assertIn({"category": "Director loan interest", "amount": "350.00", "adjustment": False}, tax["breakdown"])
 
     def test_booked_interest_counts_as_paid(self):
         self.interest_categories()
@@ -151,4 +151,4 @@ class AutoInterestTests(LoanFixture):
         self.transfer(date(2026, 1, 1), 10000.0)
         self.settings(loan_interest_auto=True)
         tax = core.corporate_tax(self.database, TODAY)["years"][0]
-        self.assertIn({"category": "Director loan interest", "amount": "350.00"}, tax["breakdown"])
+        self.assertIn({"category": "Director loan interest", "amount": "350.00", "adjustment": False}, tax["breakdown"])
