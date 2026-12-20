@@ -113,7 +113,7 @@ h3 { font-size: var(--text-dense); letter-spacing: -.01em; margin: 0; }
 .year-amount-compact { display: none; }
 .year-zero { color: var(--text-2); }
 /* The difference from the forecast, after a figure on the same line so rows keep one line's height. Where the column is too narrow, only a small marker stays; the tooltip has the rest. */
-.year-summary-table .year-diff { display: inline; margin-left: 3px; color: var(--text-2); font-size: var(--text-xs); font-style: normal; font-weight: 400; line-height: 1; cursor: help; }
+.year-summary-table .year-diff { display: inline; margin-left: 3px; color: var(--text-2); font-size: 9px; /* below the ds minimum on purpose: it must fit beside the amount in the month cell */ font-style: normal; font-weight: 400; line-height: 1; cursor: help; }
 .year-summary-table .year-diff::before { content: "•"; display: none; font-size: 9px; }
 .year-summary-table .year-diff.bad { color: var(--negative); }
 .year-summary-table .year-diff.good { color: var(--positive); }

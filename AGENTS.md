@@ -76,7 +76,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
 - **Shared:**
   - `ShortcutsDialog.tsx`: `SHORTCUT_GROUPS`, the only list of shortcuts.
   - `hooks.ts`, `Dialog.tsx`, `Toast.tsx`, `BalanceChart.tsx`, `Icon.tsx` (design-system sprite icons), `api.ts` and `types.ts`.
-  - **`ds/` (`frontend/src/ds`, `frontend/public/ds`):** copies of the shared design system (v0.2.0) — tokens, `ds.css`, the icon sprite, favicons and manifest. Never edit them in pfm; change the design system and re-copy with `~/Developer/design-system/tools/sync.sh pfm`. `ds.css` loads first (imported in `main.tsx`) and puts everything in `@layer ds.*`, so pfm's own rules always win; `<html data-app="pfm">` picks the purple accent.
+  - **`ds/` (`frontend/src/ds`, `frontend/public/ds`):** copies of the shared design system (v0.2.0) — tokens, `ds.css`, the icon sprite, favicons and manifest. Never edit them in pfm; change the design system and re-copy with the design system's `tools/sync.sh pfm`. `ds.css` loads first (imported in `main.tsx`) and puts everything in `@layer ds.*`, so pfm's own rules always win; `<html data-app="pfm">` picks the purple accent.
   - **`styles.css`:** pfm's own styles on top of `ds.css`: only app-level tokens (`--highlight`, `--highlight-border`, `--current-tint`, `--text-dense`, derived from ds tokens so they need no dark-mode copy) and pfm-only patterns (top bar, year table, transactions table with its sticky header and details dock). Colours, type, radii and shadows come from ds tokens — use them, never hard-coded colors. `--font-mono` is only for raw bank text.
 
 **Tests:** `tests/test_*.py` for the backend. Frontend tests are `*.test.tsx` next to their component.

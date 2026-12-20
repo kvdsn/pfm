@@ -28,7 +28,7 @@ page.on("console", (message) => logs.push(`${message.type()}: ${message.text()}`
 page.on("pageerror", (error) => logs.push(`pageerror: ${error.message}`));
 await page.goto(APP_URL, { waitUntil: "networkidle0", timeout: 20000 });
 if (await page.$(".year-summary-table tbody tr") === null) {
-  await page.click("button.account-tab:nth-child(2)");
+  await page.click("nav[aria-label=\"Finance type\"] button:nth-child(2)");
 }
 await page.waitForSelector(".year-summary-table tbody tr", { timeout: 10000 });
 
@@ -98,14 +98,14 @@ await shoot("01-overview");
 {
   const original = page.viewport();
   const rowHeights = () => page.evaluate(() => [...document.querySelectorAll(".year-summary-table tbody tr")].map((row) => Math.round(row.getBoundingClientRect().height * 10) / 10));
-  const switchState = () => page.evaluate(() => document.querySelector(".forecast-switch")?.getAttribute("aria-checked") === "true");
+  const switchState = () => page.evaluate(() => document.querySelector("[role=switch]")?.getAttribute("aria-checked") === "true");
   const setSwitch = async (on) => {
     if ((await switchState()) !== on) {
-      await page.click(".forecast-switch");
+      await page.click("[role=switch]");
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
   };
-  if (await page.$(".forecast-switch")) {
+  if (await page.$("[role=switch]")) {
     const initial = await switchState();
     for (const width of [1728, 1024, 850]) {
       await page.setViewport({ ...original, width });
@@ -227,7 +227,7 @@ check("K closes the shortcuts dialog", await page.$(".shortcuts-dialog") === nul
     return {
       title: box(".topbar .brand h1"),
       views: box(".topbar-actions"),
-      entity: box(".topbar-controls > .account-tabs:not(.year-tabs)"),
+      entity: box(".topbar-controls > .segmented:not(.year-tabs)"),
       years: box(".year-tabs"),
       docWidth: document.documentElement.scrollWidth,
       bar: box(".topbar"),
@@ -273,7 +273,7 @@ const openView = async (label, listSelector) => {
     return {
       overviewHidden: !document.querySelector(".year-overview"),
       stacked: Boolean(side) && side.top >= list.bottom - 1 && Math.abs(side.left - list.left) < 2,
-      active: [...document.querySelectorAll(".topbar-actions button.active")].map((button) => button.textContent.trim()),
+      active: [...document.querySelectorAll(".topbar-actions button[aria-current=page]")].map((button) => button.textContent.trim()),
       sideBySide: Boolean(side) && side.left >= list.right - 1 && Math.abs(side.top - list.top) < 2,
       tableFits: scroller.scrollWidth <= scroller.clientWidth + 1,
       rows: document.querySelectorAll(`${selector} tbody tr`).length,
@@ -306,7 +306,7 @@ const openSinglePane = async (label, tableSelector) => {
     const scroller = document.querySelector(".rules-pane .table-scroll");
     return {
       overviewHidden: !document.querySelector(".year-overview"),
-      active: [...document.querySelectorAll(".topbar-actions button.active")].map((button) => button.textContent.trim()),
+      active: [...document.querySelectorAll(".topbar-actions button[aria-current=page]")].map((button) => button.textContent.trim()),
       tableFits: scroller.scrollWidth <= scroller.clientWidth + 1,
       docWidth: document.documentElement.scrollWidth,
     };
@@ -524,7 +524,7 @@ await page.evaluate(() => window.scrollTo(0, 0));
   });
   await budgetPage.goto(APP_URL, { waitUntil: "networkidle0", timeout: 20000 });
   if (await budgetPage.$(".year-summary-table tbody tr") === null) {
-    await budgetPage.click("button.account-tab:nth-child(2)");
+    await budgetPage.click("nav[aria-label=\"Finance type\"] button:nth-child(2)");
   }
   await budgetPage.waitForSelector(".year-summary-table tbody tr", { timeout: 10000 });
   for (const width of [1728, 1024, 850]) {

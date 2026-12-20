@@ -165,6 +165,8 @@ The Forecast switch (S) hides all projections from the year table, the graph and
 
 - **Layout:** one page with a top bar: the title with the Forecast switch, then, to the right, the page links (Overview, Triage, Forecast, Categories, Rules, Accounts), the entity tabs and the year tabs. The open page is underlined. The top bar is one row from 1680px wide, and wraps to two below that.
 - **Tables** fit without horizontal scrolling at 1024px wide.
-- **Appearance:** follows the system's light or dark setting. The look is "Native": the system sans font with tabular numbers, rounded corners, panels lifted by a soft shadow, pill-shaped chips and a plum accent. Raw bank texts stay monospace.
+- **Appearance:** follows the system's light or dark setting, on the shared design system (v0.2.0, purple accent): the system sans font with tabular numbers, rounded corners, sprite icons and pill-shaped chips. Raw bank texts stay monospace. The browser tab reads `<Page> · Finance`.
+  - **Red buttons** only for removing a category, deleting a rule, undoing an import and restoring a backup; other confirmed deletes are plain buttons.
+  - **Compact where dense:** the category button in the transactions table stays 26px high, and the year table's forecast differences stay small enough to fit beside the month's amount.
 - **Messages:** short toasts at the bottom of the page. Dialogs show their errors next to the form.
 - **Keyboard shortcuts** are listed only in the Keyboard shortcuts dialog (K) and a single footer hint. Global shortcuts are ignored while typing or while a dialog is open.
