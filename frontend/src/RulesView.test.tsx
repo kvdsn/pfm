@@ -430,14 +430,14 @@ describe("RulesView", () => {
       renderHealth();
       await screen.findByLabelText("Text of rule shop");
       const rows = Array.from(document.querySelectorAll("tbody tr"));
-      const tags = (index: number) => Array.from(rows[index].querySelectorAll(".health-tag")).map((tag) => tag.textContent);
+      const tags = (index: number) => Array.from(rows[index].querySelectorAll(".rule-health > *")).map((tag) => tag.textContent);
       expect(tags(0)).toEqual([]);
       expect(tags(1)).toEqual(["idle", "shadowed", "broad"]);
       expect(tags(2)).toEqual([]);
       expect(tags(3)).toEqual(["idle"]);
-      expect(rows[1].querySelectorAll(".health-tag")[1]).toHaveAttribute(
+      expect(rows[1].querySelectorAll(".rule-health > *")[1]).toHaveAttribute(
         "title", "Matches 3 transactions that rule #1 “market” decides first.");
-      expect(rows[3].querySelector(".health-tag")).toHaveAttribute("title", "Matches no transactions.");
+      expect(rows[3].querySelectorAll(".rule-health > *")[0]).toHaveAttribute("title", "Matches no transactions.");
     });
 
     it("lists a rule's signals in the Impact pane and selects an earlier rule from them", async () => {
@@ -462,7 +462,7 @@ describe("RulesView", () => {
       payload[0].rules.forEach((item) => { delete item.health; delete item.shadowed_by; });
       renderHealth(payload);
       await screen.findByLabelText("Text of rule shop");
-      expect(document.querySelectorAll(".health-tag")).toHaveLength(0);
+      expect(document.querySelectorAll(".rule-health > *")).toHaveLength(0);
       expect(screen.queryByRole("region", { name: "Rule health" })).not.toBeInTheDocument();
       expect(screen.getByRole("option", { name: "Needs attention (0)" })).toBeInTheDocument();
     });
@@ -479,9 +479,9 @@ describe("RulesView", () => {
       return base(url, options);
     });
     renderView();
-    // A neutral tag beside the rule's health tags, not part of the counts.
+    // A neutral tag beside the rule's health badges, not part of the counts.
     const tag = await screen.findByText("3 itemized");
-    expect(tag).toHaveClass("health-tag");
+    expect(tag).toHaveClass("tag");
     expect(tag.getAttribute("title")).toMatch(/^3 of \d+ matches are card payments replaced by their statement's purchases/);
     expect(screen.getAllByText(/itemized/)).toHaveLength(1);
   });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Backup, ImportRecord } from "./types";
 import { api, errorMessage } from "./api";
 import { useArrowSelection, useSignal } from "./hooks";
+import { Icon } from "./Icon";
 
 const STALE_BACKUP_DAYS = 30;
 
@@ -106,8 +107,8 @@ export function BackupsView({
               onChange={(event) => setNote(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Enter" && !busy) void backUp(); }}
             />
-            <button className="button secondary" disabled={busy} onClick={() => void backUp()}>Back up now</button>
-            {onClose && <button className="icon-button" aria-label="Close backups" onClick={onClose}>×</button>}
+            <button className="btn" disabled={busy} onClick={() => void backUp()}>Back up now</button>
+            {onClose && <button className="btn square" aria-label="Close backups" onClick={onClose}><Icon name="x" /></button>}
           </div>
         </div>
         <p className="muted small">
@@ -135,7 +136,7 @@ export function BackupsView({
                   <td className="numeric">{(backup.size_bytes / 1_000_000).toFixed(1)} MB</td>
                   <td className="muted truncate-cell" title={backup.name}>{backup.name}</td>
                   <td className="rules-actions">
-                    <button className="button secondary" disabled={busy} onClick={() => void restore(backup)}>Restore</button>
+                    <button className="btn sm danger" disabled={busy} onClick={() => void restore(backup)}>Restore</button>
                   </td>
                 </tr>
               ))}

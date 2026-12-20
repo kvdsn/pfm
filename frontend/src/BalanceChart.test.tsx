@@ -35,6 +35,9 @@ describe("BalanceChart forecast", () => {
     // October, November and December of 2026; January 2027 belongs to the next year.
     expect(container.querySelectorAll(".forecast-point")).toHaveLength(3);
     expect(container.querySelectorAll(".forecast-shortfall")).toHaveLength(1);
+    // The marker keeps its warn colour and hover title; no visible text label that could overlap the line or labels.
+    expect(container.querySelector(".forecast-shortfall title")!.textContent).toContain("Transfer short");
+    expect(container.querySelector(".forecast-shortfall-label")).toBeNull();
     expect(screen.getByText(/Dashed: forecast, with its range from the backtest/)).toHaveTextContent("KBC 2026-10-24");
   });
 

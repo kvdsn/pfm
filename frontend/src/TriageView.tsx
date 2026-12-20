@@ -4,6 +4,7 @@ import { api, errorMessage } from "./api";
 import { CategoryCellEditor, type CategoryChoice } from "./CategoryCellEditor";
 import { money } from "./format";
 import { isEditableTarget, useArrowSelection } from "./hooks";
+import { Icon } from "./Icon";
 
 const UNCATEGORIZED = "Uncategorized";
 const UNKNOWN_MERCHANT = "Unknown merchant";
@@ -161,7 +162,7 @@ export function TriageView({
         <div className="section-heading">
           <div><h3>Uncategorized <span className="count">{total}</span></h3></div>
           <div className="transaction-filters">
-            <button className="icon-button" aria-label="Close triage" onClick={onClose}>×</button>
+            <button className="btn square" aria-label="Close triage" onClick={onClose}><Icon name="x" /></button>
           </div>
         </div>
         <p className="muted small">
@@ -231,7 +232,7 @@ export function TriageView({
                           />
                         ) : (
                           <button
-                            className="triage-category-button"
+                            className="btn sm triage-category-button"
                             aria-label={`Category for ${group.merchant || UNKNOWN_MERCHANT} · ${group.kind}`}
                             disabled={busy}
                             onClick={() => setPickerKey(key)}
@@ -243,9 +244,9 @@ export function TriageView({
                       </td>
                       <td className="triage-actions">
                         <div className="triage-buttons">
-                          <button className="button secondary" disabled={busy || !category} onClick={() => category && void setCategory(group, category)}>Set category</button>
+                          <button className="btn sm" disabled={busy || !category} onClick={() => category && void setCategory(group, category)}>Set category</button>
                           <button
-                            className="button secondary"
+                            className="btn sm"
                             disabled={busy || !category || !group.merchant}
                             title={group.merchant ? undefined : "A rule needs a merchant to match"}
                             onClick={() => category && void makeRule(group, category)}

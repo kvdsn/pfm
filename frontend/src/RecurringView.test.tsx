@@ -100,6 +100,16 @@ describe("RecurringView", () => {
     expect(within(screen.getByRole("table", { name: "Ignored" })).getByText("Gym")).toBeInTheDocument();
   });
 
+  it("marks months without a payment with no-value bars, never the ds .empty class", async () => {
+    const { container } = render(
+      <RecurringView accountType="personal" categories={categories} onNotice={vi.fn()} onError={vi.fn()} onClose={vi.fn()} />,
+    );
+    await screen.findByText("Verzekeraar");
+    // The fixture's history alternates payments and null months, so every strip has empty bars.
+    expect(container.querySelectorAll(".recurring-bar.no-value").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".recurring-bar.empty")).toHaveLength(0);
+  });
+
   it("Confirm and Ignore post the candidate", async () => {
     renderView();
     fireEvent.click(await screen.findByRole("button", { name: "Confirm Netflix" }));

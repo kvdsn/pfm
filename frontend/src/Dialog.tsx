@@ -1,5 +1,6 @@
 import type React from "react";
 import { useEffect, useId, useRef } from "react";
+import { Icon } from "./Icon";
 
 /** A modal dialog over a dimmed backdrop; clicking the backdrop or the close button closes it. */
 export function Dialog({
@@ -49,7 +50,7 @@ export function Dialog({
             <h3 id={titleId}>{title}</h3>
             {subtitle}
           </div>
-          <button className="icon-button" aria-label={closeLabel} onClick={onClose}>×</button>
+          <button className="btn square" aria-label={closeLabel} onClick={onClose}><Icon name="x" /></button>
         </div>
         {children}
       </section>

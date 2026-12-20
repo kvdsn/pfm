@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS, type AccountType, type Backup, type ImportPreview, type ImportRecord } from "./types";
 import { api, errorMessage } from "./api";
 import { money } from "./format";
+import { Icon } from "./Icon";
 
 /** The key shared by previews of the same account, so one choice maps all of its files. */
 const accountKey = (preview: ImportPreview) => `${preview.account_label} ${preview.masked_iban}`;
@@ -190,8 +191,8 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
   const ready = previews.every((preview) => flow.importTypeOf(preview));
   const actions = (
     <div className="panel-actions">
-      <button className="button secondary" disabled={busy} onClick={() => void flow.cancelPreview()}>Cancel</button>
-      <button className="button primary" disabled={busy || !ready} onClick={() => void flow.commitImport()}>
+      <button className="btn" disabled={busy} onClick={() => void flow.cancelPreview()}>Cancel</button>
+      <button className="btn primary" disabled={busy || !ready} onClick={() => void flow.commitImport()}>
         {previews.length === 1 ? "Confirm import" : `Import ${previews.length} files`}
       </button>
     </div>
@@ -210,7 +211,7 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
             <p className="eyebrow">IMPORT PREVIEW</p>
             <h2>{previews.length} files</h2>
           </div>
-          <button className="icon-button" disabled={busy} onClick={() => void flow.cancelPreview()} aria-label="Close preview">×</button>
+          <button className="btn square" disabled={busy} onClick={() => void flow.cancelPreview()} aria-label="Close preview"><Icon name="x" /></button>
         </div>
         <div className="table-scroll">
           <table className="preview-table import-accounts-table">
@@ -252,7 +253,7 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
           <h2>{preview.filename}</h2>
           <p className="muted">{preview.account_label} {preview.masked_iban} · {preview.transaction_count} transactions</p>
         </div>
-        <button className="icon-button" disabled={busy} onClick={() => void flow.cancelPreview()} aria-label="Close preview">×</button>
+        <button className="btn square" disabled={busy} onClick={() => void flow.cancelPreview()} aria-label="Close preview"><Icon name="x" /></button>
       </div>
       {preview.unknown_columns.length > 0 && (
         <p className="warning">

@@ -1,4 +1,5 @@
 import React from "react";
+import { Icon } from "./Icon";
 import type { Budget, Category, CategorySummary, Forecast, ForecastLine, ForecastVsActual, PartialSummary, SelectedCategory, Summary } from "./types";
 import { budgetStatus } from "./budgets";
 import { compactOverviewNumber, exactMoney, overviewNumber, sumMoney, wholeMoney } from "./format";
@@ -426,15 +427,12 @@ export function YearOverview({
                 <span className="latest-balance-label">
                   Latest balance
                   <button
-                    className="icon-button balance-history-icon"
+                    className="btn sm square balance-history-icon"
                     aria-label="Show balance history"
                     title="Balance history"
                     onClick={onBalanceHistory}
                   >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M3 18.5h18M5.5 15l4-4 3 2.5 6-7" />
-                      <path d="M15.5 6.5h3v3" />
-                    </svg>
+                    <Icon name="chart-line" />
                   </button>
                 </span>
               </th>

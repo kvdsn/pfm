@@ -5,6 +5,7 @@ import { api, errorMessage } from "./api";
 import { money } from "./format";
 import { clearOnEscape, useArrowSelection, useSignal } from "./hooks";
 import { FIELDS, MATCH_MODE_LABELS, wordPattern, type MatchField, type RuleValue } from "./ruleFields";
+import { Icon } from "./Icon";
 
 const IMPACT_DELAY_MS = 300;
 /** The id of the unsaved rule being added; saved rules have positive ids. */
@@ -261,12 +262,12 @@ function RuleRow({
           onChange={(event) => onChange({ match_text: event.target.value })}
         />
         {(healthOf(rule).length > 0 || (rule.itemized_count ?? 0) > 0) && (
-          <span className="health-tags">
+          <span className="rule-health">
             {healthOf(rule).map((code) => (
-              <span className="health-tag" key={code} title={healthText(rule, code, positionOf)}>{code}</span>
+              <span className="badge warn" key={code} title={healthText(rule, code, positionOf)}>{code}</span>
             ))}
             {(rule.itemized_count ?? 0) > 0 && (
-              <span className="health-tag" title={`${rule.itemized_count} of ${rule.match_count} matches are card payments replaced by their statement's purchases; they keep this category but don't count in totals`}>{rule.itemized_count} itemized</span>
+              <span className="tag" title={`${rule.itemized_count} of ${rule.match_count} matches are card payments replaced by their statement's purchases; they keep this category but don't count in totals`}>{rule.itemized_count} itemized</span>
             )}
           </span>
         )}
@@ -312,7 +313,7 @@ function RuleRow({
       </td>
       <td className="rules-actions">
         <button
-          className="icon-button delete-rule"
+          className="btn sm square danger"
           aria-label={`Delete ${label}`}
           title="Delete rule"
           disabled={busy}
@@ -320,7 +321,7 @@ function RuleRow({
             event.stopPropagation();
             onDelete();
           }}
-        >×</button>
+        ><Icon name="x" /></button>
       </td>
     </tr>
   );
@@ -423,12 +424,12 @@ function ImpactPane({
         <div className="impact-actions">
           {edited ? (
             <>
-              <button className="button secondary" disabled={busy} onClick={onDiscard}>Discard</button>
-              <button className="button secondary" disabled={busy || !value.match_text.trim()} onClick={() => onSave(false)}>Save</button>
-              <button className="button primary" disabled={busy || !value.match_text.trim()} onClick={() => onSave(true)}>Save and apply</button>
+              <button className="btn" disabled={busy} onClick={onDiscard}>Discard</button>
+              <button className="btn" disabled={busy || !value.match_text.trim()} onClick={() => onSave(false)}>Save</button>
+              <button className="btn primary" disabled={busy || !value.match_text.trim()} onClick={() => onSave(true)}>Save and apply</button>
             </>
           ) : (impact ? impact.change_count + impact.released_count : 0) > 0 && (
-            <button className="button primary" disabled={busy} onClick={onApply}>
+            <button className="btn primary" disabled={busy} onClick={onApply}>
               Apply{impact ? ` to ${plural(impact.change_count + impact.released_count, "transaction")}` : ""}
             </button>
           )}
@@ -440,7 +441,7 @@ function ImpactPane({
           <ul>
             {healthOf(rule).map((code) => (
               <li key={code}>
-                <span className="health-tag">{code}</span>
+                <span className="badge warn">{code}</span>
                 {code === "shadowed" ? (
                   <ShadowedNote rule={rule} positionOf={positionOf} onSelectRule={onSelectRule} />
                 ) : healthText(rule, code, positionOf)}
@@ -755,7 +756,7 @@ export function RulesView({
         <div className="section-heading">
           <div><h3>Rules <span className="count">{allRules.length}</span></h3></div>
           <div className="transaction-filters">
-            <button className="button secondary" disabled={busy || !!newRule || !choices.length} onClick={() => startNewRule()}>
+            <button className="btn" disabled={busy || !!newRule || !choices.length} onClick={() => startNewRule()}>
               New rule
             </button>
             <select
@@ -775,7 +776,7 @@ export function RulesView({
               onChange={(event) => setFilter(event.target.value)}
               onKeyDown={clearOnEscape(() => setFilter(""))}
             />
-            <button className="icon-button" aria-label="Close rules" onClick={onClose}>×</button>
+            <button className="btn square" aria-label="Close rules" onClick={onClose}><Icon name="x" /></button>
           </div>
         </div>
         <p className="muted small">

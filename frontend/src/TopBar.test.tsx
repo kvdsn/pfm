@@ -28,7 +28,7 @@ describe("TopBar views", () => {
     renderBar("rules");
     const buttons = within(screen.getByRole("navigation", { name: "Views" })).getAllByRole("button");
     expect(buttons.map((button) => button.textContent)).toEqual(["Overview", "Triage", "Forecast", "Categories", "Rules", "Accounts"]);
-    expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "false", "true", "false"]);
+    expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual([null, null, null, null, "page", null]);
   });
 
   it("marks only Overview active on the overview, and Overview returns to it", () => {
@@ -39,7 +39,7 @@ describe("TopBar views", () => {
     cleanup();
     renderBar("overview");
     const buttons = within(screen.getByRole("navigation", { name: "Views" })).getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false"]);
+    expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual(["page", null, null, null, null, null]);
   });
 });
 

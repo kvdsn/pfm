@@ -4,6 +4,7 @@ import { api, errorMessage } from "./api";
 import { money } from "./format";
 import { useArrowSelection } from "./hooks";
 import { ImportFileInput, ImportPreviewPanel, type ImportFlow } from "./Imports";
+import { Icon } from "./Icon";
 
 /** A last transaction older than this many days suggests a new export is due. */
 export const STALE_AFTER_DAYS = 35;
@@ -46,7 +47,7 @@ function statementAmount(statement: Statement): string {
 function UndoButton({ record, flow, onUndo }: { record: ImportRecord; flow: ImportFlow; onUndo: (record: ImportRecord) => void }) {
   return (
     <button
-      className="button secondary undo-import"
+      className="btn sm danger"
       aria-label={`Undo import ${record.filename}`}
       title={`${record.filename}, imported ${new Date(record.imported_at).toLocaleString()}`}
       disabled={flow.busy}
@@ -164,7 +165,7 @@ function AccountDetails({ account, flow, reloads, onUndo }: {
                 <span className="muted small">
                   {new Date(item.imported_at).toLocaleString()} · {item.transaction_count} transactions · {item.duplicate_count} duplicates skipped
                 </span>
-                <button className="button secondary" disabled={flow.busy} onClick={() => onUndo(item)}>Undo import</button>
+                <button className="btn sm danger" disabled={flow.busy} onClick={() => onUndo(item)}>Undo import</button>
               </div>
             ))}
             {!imports.length && <p className="muted small">No imports.</p>}
@@ -264,10 +265,10 @@ export function AccountsView({
         <div className="section-heading">
           <div><h3>Accounts and cards <span className="count">{accounts?.length ?? 0}</span></h3></div>
           <div className="transaction-filters">
-            <ImportFileInput className="button primary choose-file" disabled={flow.busy} onFiles={(files) => void flow.previewFiles(files)}>
+            <ImportFileInput className="btn primary choose-file" disabled={flow.busy} onFiles={(files) => void flow.previewFiles(files)}>
               <span>{flow.busy ? "Working…" : "Import files"}</span>
             </ImportFileInput>
-            <button className="icon-button" aria-label="Close accounts" onClick={onClose}>×</button>
+            <button className="btn square" aria-label="Close accounts" onClick={onClose}><Icon name="x" /></button>
           </div>
         </div>
         <p className="muted small">
