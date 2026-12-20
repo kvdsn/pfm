@@ -95,7 +95,7 @@ export function DirectorLoanSection({
                       <td className="numeric nowrap">{money(paid)}</td>
                       <td className="numeric nowrap">{money(year.interest_unpaid)}</td>
                       <td className="rules-actions">
-                        <button className="button secondary" aria-label={`Plan interest ${year.year}`} disabled={busy} onClick={() => open(year)}>Plan interest</button>
+                        <button className="btn sm" aria-label={`Plan interest ${year.year}`} disabled={busy} onClick={() => open(year)}>Plan interest</button>
                       </td>
                     </tr>,
                     planningYear === year.year && (
@@ -112,8 +112,8 @@ export function DirectorLoanSection({
                               <input type="text" value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} />
                             </label>
                             <div className="plan-actions">
-                              <button type="submit" className="button primary" disabled={busy}>Save</button>
-                              <button type="button" className="button secondary" onClick={() => setPlanningYear(null)}>Cancel</button>
+                              <button type="submit" className="btn primary" disabled={busy}>Save</button>
+                              <button type="button" className="btn" onClick={() => setPlanningYear(null)}>Cancel</button>
                             </div>
                             {error && <p className="recurring-error" role="alert">{error}</p>}
                           </form>

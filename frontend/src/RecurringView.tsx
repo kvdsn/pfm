@@ -12,6 +12,7 @@ import {
 import { api, errorMessage } from "./api";
 import { money } from "./format";
 import { isEditableTarget, useArrowSelection, useSignal } from "./hooks";
+import { Icon } from "./Icon";
 
 const CADENCES: RecurringCadence[] = ["monthly", "quarterly", "yearly"];
 const FLAG_LABELS: Record<RecurringFlag, string> = { new: "New", price_change: "Price changed", stopped: "Stopped" };
@@ -31,7 +32,7 @@ function HistoryStrip({ item }: { item: RecurringItem }) {
         return (
           <span
             key={month.period}
-            className={`recurring-bar ${value === null ? "empty" : value < 0 ? "negative-bar" : "positive-bar"}`}
+            className={`recurring-bar ${value === null ? "no-value" : value < 0 ? "negative-bar" : "positive-bar"}`}
             title={`${month.period}: ${value === null ? "no payment" : money(month.amount)}`}
           >
             {value !== null && <span style={{ height }} />}
@@ -45,7 +46,7 @@ function HistoryStrip({ item }: { item: RecurringItem }) {
 function FlagTags({ flags }: { flags: RecurringFlag[] }) {
   return (
     <>
-      {flags.map((flag) => <span key={flag} className={`recurring-flag flag-${flag}`}>{FLAG_LABELS[flag]}</span>)}
+      {flags.map((flag) => <span key={flag} className={`badge ${flag === "new" ? "good" : flag === "price_change" ? "warn" : "bad"}`}>{FLAG_LABELS[flag]}</span>)}
     </>
   );
 }
@@ -126,16 +127,16 @@ function ConfirmedForm({
             <input type="text" inputMode="decimal" aria-label={`Amount ${index + 1}`} value={entry.amount} onChange={(event) => setAmount(index, { amount: event.target.value })} />
             <button
               type="button"
-              className="icon-button"
+              className="btn sm square"
               aria-label={`Remove amount ${index + 1}`}
               disabled={draft.amounts.length < 2}
               onClick={() => change({ amounts: draft.amounts.filter((_, position) => position !== index) })}
-            >×</button>
+            ><Icon name="x" /></button>
           </div>
         ))}
         <button
           type="button"
-          className="button secondary"
+          className="btn sm"
           onClick={() => change({ amounts: [...draft.amounts, { date: "", amount: draft.amounts[draft.amounts.length - 1]?.amount ?? "" }] })}
         >Add amount change</button>
       </fieldset>
@@ -162,9 +163,9 @@ function ConfirmedForm({
       </label>
       {error && <p className="recurring-error" role="alert">{error}</p>}
       <div className="impact-actions recurring-actions">
-        <button type="submit" className="button primary" disabled={busy}>Save</button>
-        <button type="button" className="button secondary" disabled={busy} onClick={onIgnore}>Ignore</button>
-        <button type="button" className="button secondary" disabled={busy} onClick={onRemove}>Remove</button>
+        <button type="submit" className="btn primary" disabled={busy}>Save</button>
+        <button type="button" className="btn" disabled={busy} onClick={onIgnore}>Ignore</button>
+        <button type="button" className="btn" disabled={busy} onClick={onRemove}>Remove</button>
       </div>
     </form>
   );
@@ -286,8 +287,8 @@ function AddForm({
       </label>
       {error && <p className="recurring-error" role="alert">{error}</p>}
       <div className="impact-actions recurring-actions">
-        <button type="submit" className="button primary" disabled={busy}>Add payment</button>
-        <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={busy}>Add payment</button>
+        <button type="button" className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </form>
   );
@@ -539,7 +540,7 @@ export function RecurringView({
                 <td className="recurring-payment">
                   <div className="recurring-merchant" title={item.merchant}><strong>{item.merchant}</strong></div>
                   <div className="muted recurring-kind" title={item.kind}>{item.kind}</div>
-                  {item.flags.length > 0 && <div className="recurring-flags"><FlagTags flags={item.flags} /></div>}
+                  {item.flags.length > 0 && <div className="flag-row"><FlagTags flags={item.flags} /></div>}
                 </td>
                 <td className="nowrap">{label(item.cadence)}</td>
                 <td className={`numeric recurring-amount ${Number(item.amount) < 0 ? "negative" : "positive"}`}>{money(item.amount)}</td>
@@ -549,8 +550,8 @@ export function RecurringView({
                 {section === "candidates" && (
                   <td className="recurring-row-actions">
                     <div className="triage-buttons">
-                      <button className="button secondary" disabled={busy} aria-label={`Confirm ${item.merchant}`} onClick={(event) => { event.stopPropagation(); void decide(item, "confirmed"); }}>Confirm</button>
-                      <button className="button secondary" disabled={busy} aria-label={`Ignore ${item.merchant}`} onClick={(event) => { event.stopPropagation(); void decide(item, "ignored"); }}>Ignore</button>
+                      <button className="btn sm" disabled={busy} aria-label={`Confirm ${item.merchant}`} onClick={(event) => { event.stopPropagation(); void decide(item, "confirmed"); }}>Confirm</button>
+                      <button className="btn sm" disabled={busy} aria-label={`Ignore ${item.merchant}`} onClick={(event) => { event.stopPropagation(); void decide(item, "ignored"); }}>Ignore</button>
                     </div>
                   </td>
                 )}
@@ -558,7 +559,7 @@ export function RecurringView({
                 {section === "ignored" && (
                   <td className="recurring-row-actions">
                     <div className="triage-buttons">
-                      <button className="button secondary" disabled={busy} aria-label={`Restore ${item.merchant}`} onClick={(event) => { event.stopPropagation(); void remove(item, `Restored ${item.merchant}.`); }}>Restore</button>
+                      <button className="btn sm" disabled={busy} aria-label={`Restore ${item.merchant}`} onClick={(event) => { event.stopPropagation(); void remove(item, `Restored ${item.merchant}.`); }}>Restore</button>
                     </div>
                   </td>
                 )}
@@ -579,7 +580,7 @@ export function RecurringView({
         <div className="section-heading">
           <div><h3>Recurring payments</h3></div>
           <div className="transaction-filters">
-            {onClose && <button className="icon-button" aria-label="Close recurring payments" onClick={onClose}>×</button>}
+            {onClose && <button className="btn square" aria-label="Close recurring payments" onClick={onClose}><Icon name="x" /></button>}
           </div>
         </div>
         {summary && (
@@ -594,7 +595,7 @@ export function RecurringView({
           <>
             <div className="recurring-heading recurring-heading-row">
               <h4>Confirmed <span className="count">{list.items.length}</span></h4>
-              <button className="button secondary" onClick={startAdding}>Add payment</button>
+              <button className="btn sm" onClick={startAdding}>Add payment</button>
             </div>
             {list.items.length > 0 ? tableFor("items", list.items) : <p className="muted small">Nothing confirmed yet. Confirm a suggestion below.</p>}
             <h4 className="recurring-heading">Suggested <span className="count">{list.candidates.length}</span></h4>
@@ -656,7 +657,7 @@ export function RecurringView({
                 <div><dt>Since</dt><dd>{item.start_date}</dd></div>
                 <div><dt>Payments</dt><dd>{item.occurrences} in the last 400 days</dd></div>
               </dl>
-              {item.flags.length > 0 && <div className="recurring-flags"><FlagTags flags={item.flags} /></div>}
+              {item.flags.length > 0 && <div className="flag-row"><FlagTags flags={item.flags} /></div>}
               <div>
                 <div className="muted small">Amount schedule</div>
                 <ul className="recurring-schedule">
@@ -669,11 +670,11 @@ export function RecurringView({
               <div className="impact-actions recurring-actions">
                 {selected.section === "candidates" ? (
                   <>
-                    <button className="button primary" disabled={busy} onClick={() => void decide(item, "confirmed")}>Confirm</button>
-                    <button className="button secondary" disabled={busy} onClick={() => void decide(item, "ignored")}>Ignore</button>
+                    <button className="btn primary" disabled={busy} onClick={() => void decide(item, "confirmed")}>Confirm</button>
+                    <button className="btn" disabled={busy} onClick={() => void decide(item, "ignored")}>Ignore</button>
                   </>
                 ) : (
-                  <button className="button secondary" disabled={busy} onClick={() => void remove(item, `Restored ${item.merchant}.`)}>Restore</button>
+                  <button className="btn" disabled={busy} onClick={() => void remove(item, `Restored ${item.merchant}.`)}>Restore</button>
                 )}
               </div>
             </div>

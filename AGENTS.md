@@ -75,8 +75,9 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `AccountsView.tsx`: with `Imports.tsx`, and `Backups.tsx` below it.
 - **Shared:**
   - `ShortcutsDialog.tsx`: `SHORTCUT_GROUPS`, the only list of shortcuts.
-  - `hooks.ts`, `Dialog.tsx`, `Toast.tsx`, `BalanceChart.tsx`, `api.ts` and `types.ts`.
-  - `styles.css`: color, type (`--ui-font`, `--text-*`), radius (`--radius-*`, `--radius-pill`) and shadow (`--panel-shadow`) tokens on `:root`, colors and shadows redefined for dark mode. Use tokens, never hard-coded colors. `--mono-font` is only for raw bank text.
+  - `hooks.ts`, `Dialog.tsx`, `Toast.tsx`, `BalanceChart.tsx`, `Icon.tsx` (design-system sprite icons), `api.ts` and `types.ts`.
+  - **`ds/` (`frontend/src/ds`, `frontend/public/ds`):** copies of the shared design system (v0.2.0) — tokens, `ds.css`, the icon sprite, favicons and manifest. Never edit them in pfm; change the design system and re-copy with `~/Developer/design-system/tools/sync.sh pfm`. `ds.css` loads first (imported in `main.tsx`) and puts everything in `@layer ds.*`, so pfm's own rules always win; `<html data-app="pfm">` picks the purple accent.
+  - **`styles.css`:** pfm's own styles on top of `ds.css`: only app-level tokens (`--highlight`, `--highlight-border`, `--current-tint`, `--text-dense`, derived from ds tokens so they need no dark-mode copy) and pfm-only patterns (top bar, year table, transactions table with its sticky header and details dock). Colours, type, radii and shadows come from ds tokens — use them, never hard-coded colors. `--font-mono` is only for raw bank text.
 
 **Tests:** `tests/test_*.py` for the backend. Frontend tests are `*.test.tsx` next to their component.
 
@@ -160,7 +161,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - **Errors** say what happened, why if known, and what to do next, next to what they concern. Never "Something went wrong" or "Invalid input", and never clear what the user typed.
   - **Buttons** are a verb plus an object ("Save rule", "Import files"). A destructive confirm repeats the action and the object ("Delete 3 rules"), never "OK" or "Yes".
   - **One name per idea** across the app: once it is a "statement", it is never also a "bill".
-  - **Contrast:** text is at least 4.5:1 against the backgrounds it sits on, in both themes, and meaning never comes from color alone. `--muted-light` is the faintest text color allowed; check a new token before using it for text.
+  - **Contrast:** text is at least 4.5:1 against the backgrounds it sits on, in both themes, and meaning never comes from color alone. `--muted` is the faintest text color allowed (`--faint` never for text); check a new token before using it for text.
 - **Layout:**
   - **Widths:** optimize for 1728px, the owner's width. The top bar is one row from 1680px, and full-page views should use the width. Tables must still fit at 1024px and 850px without horizontal scrolling.
   - **Checks:** after layout or styling changes, run `npm run layout-check`, review its screenshots in `frontend/layout-screenshots/`, and check the affected views in the browser pane. The user's screenshot review is part of done.

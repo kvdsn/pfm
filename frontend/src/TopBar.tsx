@@ -14,6 +14,11 @@ const VIEW_BUTTONS: { view: View; label: string }[] = [
   { view: "accounts", label: "Accounts" },
 ];
 
+/** The page names as the top bar shows them; the browser tab title is "<Page> · Finance". */
+export const VIEW_LABELS: Record<View, string> = Object.fromEntries(
+  VIEW_BUTTONS.map(({ view, label }) => [view, label]),
+) as Record<View, string>;
+
 export function TopBar({
   accountType,
   onAccountType,
@@ -56,25 +61,24 @@ export function TopBar({
       <div className="brand">
         <h1>Finance overview</h1>
         {onToggleForecast && (
-          <button
-            type="button"
-            className="forecast-switch"
-            role="switch"
-            aria-checked={showForecast}
-            title="Show the forecast in the year table and the balance graph"
-            onClick={onToggleForecast}
-          >
-            <span className="forecast-switch-track" aria-hidden="true"><span className="forecast-switch-thumb" /></span>
+          <label className="switch-label">
+            <button
+              type="button"
+              className="switch"
+              role="switch"
+              aria-checked={showForecast}
+              title="Show the forecast in the year table and the balance graph"
+              onClick={onToggleForecast}
+            />
             Forecast
-          </button>
+          </label>
         )}
       </div>
-      <nav className="topbar-actions" aria-label="Views">
+      <nav className="tabs topbar-actions" aria-label="Views">
         {VIEW_BUTTONS.map(({ view: target, label }) => (
           <button
-            className={view === target ? "view-link active" : "view-link"}
             key={target}
-            aria-pressed={view === target}
+            aria-current={view === target ? "page" : undefined}
             onClick={handlers[target]}
           >
             {label}
@@ -82,10 +86,9 @@ export function TopBar({
         ))}
       </nav>
       <div className="topbar-controls">
-        <nav className="account-tabs" aria-label="Finance type">
+        <nav className="segmented" aria-label="Finance type">
           {ACCOUNT_TYPES.map((kind) => (
             <button
-              className={accountType === kind ? "account-tab active" : "account-tab"}
               key={kind}
               aria-pressed={accountType === kind}
               onClick={() => onAccountType(kind)}
@@ -95,10 +98,9 @@ export function TopBar({
           ))}
         </nav>
         {years.length > 0 && (
-          <nav className="account-tabs year-tabs" aria-label="Report year">
+          <nav className="segmented year-tabs" aria-label="Report year">
             {years.map((value) => (
               <button
-                className={value === year ? "account-tab active" : "account-tab"}
                 key={value}
                 aria-pressed={value === year}
                 title={forecastYears.includes(value) ? `${value} · forecast` : undefined}

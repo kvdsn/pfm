@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 
 type ToastKind = "notice" | "error";
 type ToastMessage = { kind: ToastKind; text: string; id: number };
@@ -43,7 +44,7 @@ export function Toast({ toast, onDismiss }: { toast: ToastMessage | null; onDism
           role={toast.kind === "error" ? "alert" : "status"}
         >
           <span>{toast.text}</span>
-          <button className="toast-close" aria-label="Dismiss message" onClick={onDismiss}>×</button>
+          <button className="btn sm square" aria-label="Dismiss message" onClick={onDismiss}><Icon name="x" /></button>
         </div>
       )}
     </div>

@@ -75,6 +75,8 @@ afterEach(() => {
 const press = (key: string) => fireEvent.keyDown(window, { key });
 const pressShiftM = () => fireEvent.keyDown(window, { key: "M", shiftKey: true });
 const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+// The view tabs mark the open page with aria-current; the segmented controls keep aria-pressed.
+const current = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-current");
 
 const renderApp = async () => {
   render(<App />);
@@ -198,7 +200,7 @@ describe("Global keyboard shortcuts", () => {
   it("a modal dialog inside a page takes Escape and the shortcuts", async () => {
     await renderApp();
     press("f");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "true");
+    expect(current("Forecast")).toBe("page");
     const modal = document.createElement("div");
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-modal", "true");
@@ -206,12 +208,12 @@ describe("Global keyboard shortcuts", () => {
     press("Escape");
     press("a");
     press("e");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Accounts" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Forecast")).toBe("page");
+    expect(current("Accounts")).toBeNull();
     expect(pressed("Personal")).toBe("true");
     modal.remove();
     press("Escape");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Forecast")).toBeNull();
   });
 
   it("ignores a slow transactions response that arrives after a newer one", async () => {
@@ -253,41 +255,41 @@ describe("Global keyboard shortcuts", () => {
     press("l");
     press("b");
     expect(pressed("Personal")).toBe("true");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "Accounts" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Forecast")).toBeNull();
+    expect(current("Accounts")).toBeNull();
   });
 
   it("A opens the Accounts page with the backups under the accounts", async () => {
     await renderApp();
     press("a");
-    expect(screen.getByRole("button", { name: "Accounts" })).toHaveAttribute("aria-pressed", "true");
+    expect(current("Accounts")).toBe("page");
     expect(await screen.findByRole("region", { name: "Backups" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Accounts" })).toBeInTheDocument();
     press("a");
-    expect(screen.getByRole("button", { name: "Accounts" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Accounts")).toBeNull();
     expect(screen.queryByRole("region", { name: "Backups" })).not.toBeInTheDocument();
   });
 
   it("A toggles the Accounts view", async () => {
     await renderApp();
     press("a");
-    expect(screen.getByRole("button", { name: "Accounts" })).toHaveAttribute("aria-pressed", "true");
+    expect(current("Accounts")).toBe("page");
     expect(screen.getByRole("region", { name: "Accounts" })).toBeInTheDocument();
     press("a");
-    expect(screen.getByRole("button", { name: "Accounts" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Accounts")).toBeNull();
     expect(screen.queryByRole("region", { name: "Accounts" })).not.toBeInTheDocument();
   });
 
   it("T toggles the Triage view", async () => {
     await renderApp();
     press("t");
-    expect(screen.getByRole("button", { name: "Triage" })).toHaveAttribute("aria-pressed", "true");
+    expect(current("Triage")).toBe("page");
     expect(screen.getByRole("region", { name: "Triage" })).toBeInTheDocument();
     press("r");
-    expect(screen.getByRole("button", { name: "Triage" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Triage")).toBeNull();
     press("t");
     press("t");
-    expect(screen.getByRole("button", { name: "Triage" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Triage")).toBeNull();
     expect(screen.queryByRole("region", { name: "Triage" })).not.toBeInTheDocument();
   });
 
@@ -308,10 +310,10 @@ describe("Global keyboard shortcuts", () => {
     localStorage.setItem("pfm.forecastTab", "inputs");
     await renderApp();
     press("f");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "true");
+    expect(current("Forecast")).toBe("page");
     expect(await screen.findByRole("region", { name: "Recurring payments" })).toBeInTheDocument();
     press("f");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Forecast")).toBeNull();
     expect(screen.queryByRole("region", { name: "Recurring payments" })).not.toBeInTheDocument();
   });
 
@@ -331,7 +333,7 @@ describe("Global keyboard shortcuts", () => {
     });
     await renderApp();
     press("f");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "true");
+    expect(current("Forecast")).toBe("page");
     // The page opens on Outlook; the planned items are on Inputs, which N switches to.
     expect(await screen.findByRole("region", { name: "Planned items", hidden: true })).not.toBeVisible();
     expect(screen.getByRole("tab", { name: /Outlook/ })).toHaveAttribute("aria-selected", "true");
@@ -344,7 +346,7 @@ describe("Global keyboard shortcuts", () => {
     press("n");
     expect(await screen.findByRole("complementary", { name: "Add a recurring payment" })).toBeInTheDocument();
     press("f");
-    expect(screen.getByRole("button", { name: "Forecast" })).toHaveAttribute("aria-pressed", "false");
+    expect(current("Forecast")).toBeNull();
     expect(screen.queryByRole("region", { name: "Planned items", hidden: true })).not.toBeInTheDocument();
   });
 
@@ -511,10 +513,10 @@ describe("Global keyboard shortcuts", () => {
       ]);
       press("o");
       expect(screen.queryByText("This category wasn't set by a rule.")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Rules" })).toHaveAttribute("aria-pressed", "false");
+      expect(current("Rules")).toBeNull();
       fireEvent.click(rowOf("Merchant 1"));
       press("o");
-      expect(screen.getByRole("button", { name: "Rules" })).toHaveAttribute("aria-pressed", "true");
+      expect(current("Rules")).toBe("page");
     });
 
     it("O explains when the active transaction's category was not set by a rule", async () => {
@@ -522,7 +524,7 @@ describe("Global keyboard shortcuts", () => {
       fireEvent.click(rowOf("Merchant 1"));
       press("o");
       expect(screen.getByText("This category wasn't set by a rule.")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Rules" })).toHaveAttribute("aria-pressed", "false");
+      expect(current("Rules")).toBeNull();
     });
 
     it("/ focuses the search without typing into it, and S and N do nothing", async () => {
@@ -879,7 +881,7 @@ describe("Global keyboard shortcuts", () => {
       expect(screen.queryByRole("button", { name: "Imports" })).not.toBeInTheDocument();
       press("a");
       expect(await screen.findByRole("heading", { name: /Accounts and cards/ })).toBeInTheDocument();
-      expect(pressed("Accounts")).toBe("true");
+      expect(current("Accounts")).toBe("page");
       press("a");
       expect(screen.queryByRole("heading", { name: /Accounts and cards/ })).not.toBeInTheDocument();
     });
@@ -1064,5 +1066,20 @@ describe("Follow-ups", () => {
     expect(within(filter).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(transactionUrls().at(-1)).toContain("category_id=1"));
     expect(transactionUrls().at(-1)).not.toContain("follow_up");
+  });
+});
+
+describe("First import", () => {
+  it("shows the sprite upload icon on the empty state", async () => {
+    apiMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/report")) return { months: [], summaries: [] };
+      if (url.startsWith("/api/transactions")) return { total: 0, items: [] };
+      return [];
+    });
+    render(<App />);
+    expect(await screen.findByText("Your overview starts with an import")).toBeInTheDocument();
+    const tile = document.querySelector(".empty-illustration")!;
+    expect(tile.querySelector("use")).toHaveAttribute("href", "/ds/icons/sprite.svg#upload");
+    expect(tile.textContent).toBe("");
   });
 });

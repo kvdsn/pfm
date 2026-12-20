@@ -30,6 +30,7 @@ import { ReimbursementsSection } from "./Reimbursements";
 import { DirectorLoanSection } from "./DirectorLoan";
 import { ForecastVsReality } from "./ForecastVsReality";
 import { ChildSupportSection } from "./ChildSupportSection";
+import { Icon } from "./Icon";
 
 const UNCATEGORIZED = "Uncategorized";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -332,11 +333,11 @@ function SettingsForm({
                     <label>Withholding (%)
                       <input type="text" inputMode="decimal" value={row.rate} onChange={(event) => update(index, { rate: event.target.value })} />
                     </label>
-                    <button type="button" className="button secondary" aria-label={`Remove reserve ${index + 1}`} onClick={() => set("reserves", rows.filter((_, at) => at !== index))}>Remove</button>
+                    <button type="button" className="btn sm" aria-label={`Remove reserve ${index + 1}`} onClick={() => set("reserves", rows.filter((_, at) => at !== index))}>Remove</button>
                   </div>
                 ))}
                 <div>
-                  <button type="button" className="button secondary" onClick={() => set("reserves", [...rows, { label: "", amount: "", payable: "", rate: "9.8" }])}>Add reserve</button>
+                  <button type="button" className="btn sm" onClick={() => set("reserves", [...rows, { label: "", amount: "", payable: "", rate: "9.8" }])}>Add reserve</button>
                 </div>
               </div>
             </fieldset>
@@ -364,11 +365,11 @@ function SettingsForm({
                     <label>VAT recovered (%)
                       <input type="text" inputMode="decimal" value={row.share} onChange={(event) => update(index, { share: event.target.value })} />
                     </label>
-                    <button type="button" className="button secondary" aria-label={`Remove VAT share ${index + 1}`} onClick={() => set("vatRecovered", rows.filter((_, at) => at !== index))}>Remove</button>
+                    <button type="button" className="btn sm" aria-label={`Remove VAT share ${index + 1}`} onClick={() => set("vatRecovered", rows.filter((_, at) => at !== index))}>Remove</button>
                   </div>
                 ))}
                 <div>
-                  <button type="button" className="button secondary" onClick={() => set("vatRecovered", [...rows, { category: "", share: "100" }])}>Add category</button>
+                  <button type="button" className="btn sm" onClick={() => set("vatRecovered", [...rows, { category: "", share: "100" }])}>Add category</button>
                 </div>
               </div>
             </fieldset>
@@ -394,11 +395,11 @@ function SettingsForm({
                         <input type="text" inputMode="decimal" value={row[key]} onChange={(event) => update(index, { [key]: event.target.value })} />
                       </label>
                     ))}
-                    <button type="button" className="button secondary" aria-label={`Remove year ${index + 1}`} onClick={() => set("taxYears", rows.filter((_, at) => at !== index))}>Remove</button>
+                    <button type="button" className="btn sm" aria-label={`Remove year ${index + 1}`} onClick={() => set("taxYears", rows.filter((_, at) => at !== index))}>Remove</button>
                   </div>
                 ))}
                 <div>
-                  <button type="button" className="button secondary" onClick={() => set("taxYears", [...rows, blank])}>Add year</button>
+                  <button type="button" className="btn sm" onClick={() => set("taxYears", [...rows, blank])}>Add year</button>
                 </div>
               </div>
             </fieldset>
@@ -420,11 +421,11 @@ function SettingsForm({
                     <label>Months of costs
                       <input type="text" inputMode="decimal" value={row.months} onChange={(event) => update(index, { months: event.target.value })} />
                     </label>
-                    <button type="button" className="button secondary" aria-label={`Remove target ${index + 1}`} onClick={() => set("buffer", rows.filter((_, at) => at !== index))}>Remove</button>
+                    <button type="button" className="btn sm" aria-label={`Remove target ${index + 1}`} onClick={() => set("buffer", rows.filter((_, at) => at !== index))}>Remove</button>
                   </div>
                 ))}
                 <div>
-                  <button type="button" className="button secondary" onClick={() => set("buffer", [...rows, { year: "", months: "" }])}>Add year</button>
+                  <button type="button" className="btn sm" onClick={() => set("buffer", [...rows, { year: "", months: "" }])}>Add year</button>
                 </div>
               </div>
             </fieldset>
@@ -445,8 +446,8 @@ function SettingsForm({
       {children}
       {error && <p className="recurring-error" role="alert">{error}</p>}
       <div className="plan-actions">
-        <button type="submit" className="button primary" disabled={busy || Object.keys(changes).length === 0}>Save</button>
-        {onCancel && <button type="button" className="button secondary" onClick={onCancel}>Cancel</button>}
+        <button type="submit" className="btn primary" disabled={busy || Object.keys(changes).length === 0}>Save</button>
+        {onCancel && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}
       </div>
     </form>
   );
@@ -509,7 +510,7 @@ function SettingsSection({
     return (
       <div className="plan-settings-summary">
         <p className="plan-line">{fields.map((field) => summaryPart(field, settings, accountType)).join(" · ")}</p>
-        <button type="button" className="button secondary" aria-label={`Edit ${label} settings`} onClick={() => setOpen(true)}>Edit</button>
+        <button type="button" className="btn sm" aria-label={`Edit ${label} settings`} onClick={() => setOpen(true)}>Edit</button>
       </div>
     );
   }
@@ -593,8 +594,8 @@ function PlannedForm({
       </label>}
       {error && <p className="recurring-error plan-form-error" role="alert">{error}</p>}
       <div className="plan-actions">
-        <button type="submit" className="button primary" disabled={busy}>Save</button>
-        <button type="button" className="button secondary" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={busy}>Save</button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
       </div>
     </form>
   );
@@ -639,12 +640,12 @@ function SalaryRow({
       </td>
       <td className="rules-actions">
         <button
-          className="button secondary"
+          className="btn sm"
           aria-label={schedule ? `Save salary ${schedule.year}` : "Add salary year"}
           disabled={busy || !changed}
           onClick={() => onSave(schedule ? schedule.year : year.trim(), amount.trim(), Number(last), minimum.trim())}
         >{schedule ? "Save" : "Add"}</button>
-        {onDelete && <button className="button secondary" aria-label={`Delete salary ${schedule?.year}`} disabled={busy} onClick={onDelete}>Delete</button>}
+        {onDelete && <button className="btn sm" aria-label={`Delete salary ${schedule?.year}`} disabled={busy} onClick={onDelete}>Delete</button>}
       </td>
     </tr>
   );
@@ -653,12 +654,12 @@ function SalaryRow({
 // --- Consulting payments ----------------------------------------------------------------
 
 const PAYMENT_TAGS: Record<ConsultingMonth["status"], { label: string; tone: string }> = {
-  paid: { label: "Paid", tone: "" }, fewer_days: { label: "Fewer days", tone: "" }, differs: { label: "Differs", tone: "tag-amber" },
-  late: { label: "Late", tone: "tag-red" }, due: { label: "Due", tone: "" },
+  paid: { label: "Paid", tone: "tag" }, fewer_days: { label: "Fewer days", tone: "tag" }, differs: { label: "Differs", tone: "badge warn" },
+  late: { label: "Late", tone: "badge bad" }, due: { label: "Due", tone: "tag" },
 };
 const VAT_TAGS = {
-  paid: { label: "VAT paid", tone: "" }, differs: { label: "VAT differs", tone: "tag-amber" },
-  missing: { label: "VAT missing", tone: "tag-red" }, due: { label: "VAT due", tone: "" },
+  paid: { label: "VAT paid", tone: "tag" }, differs: { label: "VAT differs", tone: "badge warn" },
+  missing: { label: "VAT missing", tone: "badge bad" }, due: { label: "VAT due", tone: "tag" },
 };
 function paymentTip(row: ConsultingMonth): string {
   if (row.status === "due") return `Expected ${money(row.expected)} by ${row.due}`;
@@ -704,7 +705,7 @@ function ConsultingPayments({ check }: { check: ConsultingCheck }) {
     summary.fewer_days > 0 && `${summary.fewer_days} with fewer days (likely days off)`,
     summary.vat_missing > 0 && `${summary.vat_missing} VAT missing`,
   ].filter(Boolean);
-  const tag = (label: string, tone: string, tip: string) => <span className={`pay-tag ${tone}`} title={tip}>{label}</span>;
+  const tag = (label: string, tone: string, tip: string) => <span className={tone} title={tip}>{label}</span>;
   return (
     <>
       <p className="plan-line">{parts.length ? parts.join(", ") : "All payments as expected"}</p>
@@ -724,7 +725,7 @@ function ConsultingPayments({ check }: { check: ConsultingCheck }) {
                     {row.received.length ? row.received.map((r) => <div key={r.transaction_id}>{r.date} · {money(r.amount)}</div>) : "—"}
                   </td>
                   <td>
-                    <div className="pay-tags">
+                    <div className="tag-row">
                       {tag(PAYMENT_TAGS[row.status].label, PAYMENT_TAGS[row.status].tone, paymentTip(row))}
                       {row.vat && tag(VAT_TAGS[row.vat.status].label, VAT_TAGS[row.vat.status].tone, vatTip(row.vat))}
                     </div>
@@ -1093,7 +1094,7 @@ export function PlanView({
         <div className="section-heading">
           <div><h3>Forecast</h3><div className="muted small">What the forecast assumes, for {ACCOUNT_TYPE_LABELS[accountType]}</div></div>
           <div className="transaction-filters">
-            <button className="icon-button" aria-label="Close forecast" onClick={onClose}>×</button>
+            <button className="btn square" aria-label="Close forecast" onClick={onClose}><Icon name="x" /></button>
           </div>
         </div>
         {forecast && (
@@ -1134,7 +1135,7 @@ export function PlanView({
         )}
       </section>
 
-      <div className="account-tabs plan-tabs" role="tablist" aria-label="Forecast parts">
+      <div className="tabs plan-tabs" role="tablist" aria-label="Forecast parts">
         {TAB_LABELS.map(([key, text]) => (
           <button
             key={key}
@@ -1142,7 +1143,6 @@ export function PlanView({
             id={`plan-tab-${key}`}
             aria-selected={tab === key}
             aria-controls={`plan-panel-${key}`}
-            className={tab === key ? "account-tab active" : "account-tab"}
             onClick={() => onTabChange(key)}
           >
             {text}
@@ -1364,7 +1364,7 @@ export function PlanView({
       <section className="panel plan-panel" aria-label="Planned items">
         <div className="plan-heading-row">
           <h4 className="plan-heading">Planned items <span className="count">{planned.length}</span></h4>
-          <button className="button secondary" onClick={startAdding}>Add planned item</button>
+          <button className="btn sm" onClick={startAdding}>Add planned item</button>
         </div>
         <p className="muted small">One-off expected income or expenses, such as a tax payment.</p>
         {adding && (
@@ -1410,7 +1410,7 @@ export function PlanView({
                     <td className={`numeric ${signClass(item.amount)}`}>{money(item.amount)}</td>
                     <td className="truncate-cell">{item.category ?? "—"}</td>
                     <td className="truncate-cell" title={item.note}>
-                      {item.dividend_group != null && <span className="pay-tag" title="Part of a purchase paid by dividend">dividend</span>}
+                      {item.dividend_group != null && <span className="tag" title="Part of a purchase paid by dividend">dividend</span>}
                       {item.dividend_group != null ? ` ${item.note}` : item.note || "—"}
                     </td>
                     <td className="truncate-cell">
@@ -1421,26 +1421,26 @@ export function PlanView({
                     <td className="plan-status">
                       {item.status === "booked" && item.booked && (
                         <>
-                          <span className="pay-tag" title={item.booked.merchant}>booked</span>{" "}
+                          <span className="tag" title={item.booked.merchant}>booked</span>{" "}
                           <span title={item.booked.merchant}><span className="nowrap">{item.booked.date}</span> · <span className="nowrap">{money(item.booked.amount)}</span></span>{" "}
-                          <button className="button secondary" aria-label={`Unbook planned item ${item.date}`} disabled={busy} onClick={() => void unbookPlanned(item)}>Unbook</button>
+                          <button className="btn sm" aria-label={`Unbook planned item ${item.date}`} disabled={busy} onClick={() => void unbookPlanned(item)}>Unbook</button>
                         </>
                       )}
-                      {item.status === "overdue" && <span className="pay-tag tag-amber" title="Dated before today and not booked; the forecast counts it today">overdue</span>}
+                      {item.status === "overdue" && <span className="badge warn" title="Dated before today and not booked; the forecast counts it today">overdue</span>}
                       {item.status !== "booked" && item.suggestion && (
                         <div className="plan-suggestion">
                           <span title={item.suggestion.merchant}>Paid? {item.suggestion.date} · {money(item.suggestion.amount)} · {item.suggestion.merchant || "—"}</span>
                           <span className="plan-suggestion-actions">
-                            <button className="button secondary" aria-label={`Confirm payment of planned item ${item.date}`} disabled={busy} onClick={() => void bookPlanned(item, item.suggestion!.transaction_id)}>Confirm</button>
-                            <button className="button secondary" aria-label={`Not this transaction for planned item ${item.date}`} disabled={busy} onClick={() => void dismissSuggestion(item, item.suggestion!.transaction_id)}>Not this one</button>
+                            <button className="btn sm" aria-label={`Confirm payment of planned item ${item.date}`} disabled={busy} onClick={() => void bookPlanned(item, item.suggestion!.transaction_id)}>Confirm</button>
+                            <button className="btn sm" aria-label={`Not this transaction for planned item ${item.date}`} disabled={busy} onClick={() => void dismissSuggestion(item, item.suggestion!.transaction_id)}>Not this one</button>
                           </span>
                         </div>
                       )}
                       {item.status !== "booked" && !item.suggestion && item.status !== "overdue" && "—"}
                     </td>
                     <td className="rules-actions">
-                      <button className="button secondary" aria-label={`Edit planned item ${item.date}`} disabled={busy} onClick={() => { setAdding(false); setEditingId(item.id); }}>Edit</button>
-                      <button className="button secondary" aria-label={`Delete planned item ${item.date}`} disabled={busy} onClick={() => void deletePlanned(item)}>Delete</button>
+                      <button className="btn sm" aria-label={`Edit planned item ${item.date}`} disabled={busy} onClick={() => { setAdding(false); setEditingId(item.id); }}>Edit</button>
+                      <button className="btn sm" aria-label={`Delete planned item ${item.date}`} disabled={busy} onClick={() => void deletePlanned(item)}>Delete</button>
                     </td>
                   </tr>
                 ))}
@@ -1500,14 +1500,14 @@ export function PlanView({
                     <td className="nowrap">{rate.effective_date}</td>
                     <td>{money(rate.rate)}</td>
                     <td className="rules-actions">
-                      <button className="button secondary" aria-label={`Delete day rate ${rate.effective_date}`} disabled={busy} onClick={() => void deleteRate(rate)}>Delete</button>
+                      <button className="btn sm" aria-label={`Delete day rate ${rate.effective_date}`} disabled={busy} onClick={() => void deleteRate(rate)}>Delete</button>
                     </td>
                   </tr>
                 ))}
                 <tr>
                   <td><input type="date" aria-label="New day rate date" value={newRate.date} onChange={(event) => setNewRate({ ...newRate, date: event.target.value })} /></td>
                   <td><input type="text" inputMode="decimal" aria-label="New day rate" placeholder="Rate per day" value={newRate.rate} onChange={(event) => setNewRate({ ...newRate, rate: event.target.value })} /></td>
-                  <td className="rules-actions"><button className="button secondary" disabled={busy} onClick={() => void addRate()}>Add day rate</button></td>
+                  <td className="rules-actions"><button className="btn sm" disabled={busy} onClick={() => void addRate()}>Add day rate</button></td>
                 </tr>
               </tbody>
             </table>
@@ -1526,7 +1526,7 @@ export function PlanView({
                     <td className="nowrap">{repeatLabel(item)}</td>
                     <td className="truncate-cell" title={item.note}>{item.note || "—"}</td>
                     <td className="rules-actions">
-                      <button className="button secondary" aria-label={`Delete days off ${item.start_date}`} disabled={busy} onClick={() => void deleteDayOff(item)}>Delete</button>
+                      <button className="btn sm" aria-label={`Delete days off ${item.start_date}`} disabled={busy} onClick={() => void deleteDayOff(item)}>Delete</button>
                     </td>
                   </tr>
                 ))}
@@ -1543,7 +1543,7 @@ export function PlanView({
                     )}
                   </td>
                   <td><input type="text" aria-label="New day off note" value={newOff.note} onChange={(event) => setNewOff({ ...newOff, note: event.target.value })} /></td>
-                  <td className="rules-actions"><button className="button secondary" disabled={busy} onClick={() => void addDayOff()}>Add days off</button></td>
+                  <td className="rules-actions"><button className="btn sm" disabled={busy} onClick={() => void addDayOff()}>Add days off</button></td>
                 </tr>
               </tbody>
             </table>

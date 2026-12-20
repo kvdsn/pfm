@@ -28,8 +28,9 @@ import { ShortcutsDialog } from "./ShortcutsDialog";
 import { AccountsView } from "./AccountsView";
 import { BackupsView } from "./Backups";
 import { ImportFileInput, useImportFlow } from "./Imports";
-import { Footer, TopBar } from "./TopBar";
+import { Footer, TopBar, VIEW_LABELS } from "./TopBar";
 import type { Section, View } from "./TopBar";
+import { Icon } from "./Icon";
 import { SelectionBar, TransactionsPanel, isSelectable } from "./TransactionsPanel";
 import { YearOverview } from "./YearOverview";
 import { defaultSort, nextSort, sortTransactions, type SortKey, type TransactionSort } from "./transactionSort";
@@ -248,6 +249,11 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // The browser tab title follows the open page: "<Page> · Finance".
+  useEffect(() => {
+    document.title = `${VIEW_LABELS[view]} · Finance`;
+  }, [view]);
 
   useEffect(() => {
     void loadTransactions();
@@ -929,8 +935,8 @@ export function App() {
                     Also categorize {ruleOffer.count} other “{ruleOffer.merchant}” transaction{ruleOffer.count === 1 ? "" : "s"} as {ruleOffer.categoryName}?
                     <span className="muted"> Adds a rule for this merchant.</span>
                   </span>
-                  <button className="button secondary" onClick={() => void makeRuleFromOffer()}>Make rule</button>
-                  <button className="icon-button" aria-label="Dismiss rule suggestion" onClick={() => setRuleOffer(null)}>×</button>
+                  <button className="btn sm" onClick={() => void makeRuleFromOffer()}>Make rule</button>
+                  <button className="btn sm square" aria-label="Dismiss rule suggestion" onClick={() => setRuleOffer(null)}><Icon name="x" /></button>
                 </div>
               ),
             } : null}
@@ -938,10 +944,10 @@ export function App() {
         </>
       ) : (
         <section className="panel first-import">
-          <div className="empty-illustration">↥</div>
+          <div className="empty-illustration"><Icon name="upload" /></div>
           <h3>Your overview starts with an import</h3>
           <p className="muted">Choose bank or card exports (CSV or PDF). You’ll review the parsed transactions and assign each account as personal, business, or kids before anything is stored.</p>
-          <ImportFileInput className="button primary choose-file" onFiles={(files) => void importFlow.previewFiles(files)}>
+          <ImportFileInput className="btn primary choose-file" onFiles={(files) => void importFlow.previewFiles(files)}>
             Choose files
           </ImportFileInput>
         </section>

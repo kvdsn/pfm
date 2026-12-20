@@ -65,7 +65,7 @@ function PayeeRow({
       </label>
       <button
         type="button"
-        className="button secondary"
+        className="btn sm"
         aria-label={payee ? `Save payee ${payee.label}` : "Add payee"}
         disabled={busy || (payee !== null && !changed)}
         onClick={() => onSave(label.trim(), link === "" ? null : Number(link))}
@@ -73,7 +73,7 @@ function PayeeRow({
       {payee && onDelete && (
         <button
           type="button"
-          className="button secondary"
+          className="btn sm"
           aria-label={`Delete payee ${payee.label}`}
           disabled={busy}
           onClick={onDelete}
@@ -237,7 +237,7 @@ export function ChildSupportSection({
   });
   const indexButtons = (
     <>
-      <button type="button" className="button secondary" disabled={busy} onClick={() => void updateIndex()}>
+      <button type="button" className="btn sm" disabled={busy} onClick={() => void updateIndex()}>
         Update health index
       </button>
       {refreshNote && <span role="status" className="muted small">{refreshNote}</span>}
@@ -245,7 +245,7 @@ export function ChildSupportSection({
         <span className="plan-index-failure">
           <span className="recurring-error" role="alert">{refreshError}</span>
           {!editing && (
-            <button type="button" className="button secondary" onClick={() => { setError(""); setEditing(true); }}>
+            <button type="button" className="btn sm" onClick={() => { setError(""); setEditing(true); }}>
               Type the figure in
             </button>
           )}
@@ -259,7 +259,7 @@ export function ChildSupportSection({
       <div className="plan-heading-row">
         <h4 className="plan-heading">Child support</h4>
         {data && !editing && (
-          <button type="button" className="button secondary" onClick={() => { setError(""); setEditing(true); }}>
+          <button type="button" className="btn sm" onClick={() => { setError(""); setEditing(true); }}>
             Edit
           </button>
         )}
@@ -273,7 +273,7 @@ export function ChildSupportSection({
         <>
           <p className="recurring-error" role="alert">{loadError}</p>
           <div className="plan-actions">
-            <button type="button" className="button secondary" onClick={() => void load()}>Try again</button>
+            <button type="button" className="btn" onClick={() => void load()}>Try again</button>
           </div>
         </>
       ) : !data ? (
@@ -312,7 +312,7 @@ export function ChildSupportSection({
                       <td className="rules-actions">
                         <button
                           type="button"
-                          className="button secondary"
+                          className="btn sm"
                           aria-label={`Delete base of ${base.label} from ${base.start_month}`}
                           disabled={busy}
                           onClick={() => void deleteBase(base)}
@@ -363,7 +363,7 @@ export function ChildSupportSection({
                   onChange={(event) => setNewBase({ ...newBase, note: event.target.value })}
                 />
               </label>
-              <button type="button" className="button secondary" disabled={busy} onClick={setBase}>Set new base</button>
+              <button type="button" className="btn sm" disabled={busy} onClick={setBase}>Set new base</button>
             </div>
           </div>
 
@@ -390,19 +390,19 @@ export function ChildSupportSection({
                 onChange={(event) => setManual({ ...manual, value: event.target.value })}
               />
             </label>
-            <button type="button" className="button secondary" disabled={busy} onClick={saveIndex}>Save health index</button>
+            <button type="button" className="btn sm" disabled={busy} onClick={saveIndex}>Save health index</button>
           </div>
 
           {error && <p className="recurring-error" role="alert">{error}</p>}
           <div className="plan-actions">
-            <button type="button" className="button primary" onClick={() => setEditing(false)}>Done</button>
+            <button type="button" className="btn primary" onClick={() => setEditing(false)}>Done</button>
           </div>
         </div>
       ) : !setUp ? (
         <>
           <p className="muted small">{payees.length ? "No base set yet." : "No child support set up yet."}</p>
           <div className="plan-actions">
-            <button type="button" className="button secondary" onClick={() => { setError(""); setEditing(true); }}>
+            <button type="button" className="btn" onClick={() => { setError(""); setEditing(true); }}>
               Set first base
             </button>
           </div>
@@ -465,10 +465,10 @@ export function ChildSupportSection({
                         <div key={actual.payee_id}>
                           {payees.length > 1 ? `${payee?.label}: ` : ""}{money(actual.actual)}
                           {actual.flag === "unpaid" && (
-                            <span className="pay-tag tag-red" title={`Expected ${money(actual.expected)}`}>unpaid</span>
+                            <span className="badge bad" title={`Expected ${money(actual.expected)}`}>unpaid</span>
                           )}
                           {actual.flag === "differs" && (
-                            <span className="pay-tag tag-amber" title={`Expected ${money(actual.expected)}`}>
+                            <span className="badge warn" title={`Expected ${money(actual.expected)}`}>
                               differs by {money(actual.difference)}
                             </span>
                           )}

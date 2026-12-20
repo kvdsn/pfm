@@ -6,6 +6,7 @@ import { clearOnEscape } from "./hooks";
 import type { Annotation, FollowUp, FollowUpFilter, SelectedCategory, SettlementStatement, Transaction } from "./types";
 import { api } from "./api";
 import { money, shortDate } from "./format";
+import { Icon } from "./Icon";
 import type { SortKey, TransactionSort } from "./transactionSort";
 
 /** Own-account moves and itemized card payments have no category to set, so they cannot be selected. */
@@ -54,7 +55,7 @@ export function SelectionBar({
           />
         ) : (
           <button
-            className="triage-category-button"
+            className="btn sm triage-category-button"
             aria-label="Category for the selected transactions"
             disabled={disabled}
             onClick={() => setPicking(true)}
@@ -64,11 +65,11 @@ export function SelectionBar({
         )}
       </div>
       <button
-        className="button secondary"
+        className="btn sm"
         disabled={disabled || chosen?.id == null}
         onClick={() => chosen?.id != null && onApply(chosen.id, chosen.name)}
       >Set category</button>
-      <button className="button secondary" disabled={disabled} onClick={onClear}>Clear</button>
+      <button className="btn sm" disabled={disabled} onClick={onClear}>Clear</button>
     </div>
   );
 }
@@ -149,8 +150,8 @@ function EmptyTransactions({
       <p className="muted small">Try another search, category, or year.</p>
       {(search || category) && (
         <div className="transactions-empty-actions">
-          {search && <button className="button secondary" onClick={onClearSearch}>Clear search</button>}
-          {category && <button className="button secondary" onClick={onClearCategory}>Show all categories</button>}
+          {search && <button className="btn" onClick={onClearSearch}>Clear search</button>}
+          {category && <button className="btn" onClick={onClearCategory}>Show all categories</button>}
         </div>
       )}
     </div>
@@ -443,7 +444,7 @@ function TransactionActions({
   };
   return (
     <div className="transaction-actions" role="group" aria-label="Selected transaction">
-      <button className="button secondary" onClick={() => onOpenNote(transaction)}>
+      <button className="btn sm" onClick={() => onOpenNote(transaction)}>
         {transaction.note ? "Edit note" : "Add note"}
       </button>
       <label className="annotation-follow-up">
@@ -455,12 +456,12 @@ function TransactionActions({
         <span>Follow up</span>
       </label>
       {followUp === "open" && (
-        <button className="button secondary" onClick={() => annotate({ follow_up: "done" })}>Done</button>
+        <button className="btn sm" onClick={() => annotate({ follow_up: "done" })}>Done</button>
       )}
       {followUp === "done" && (
         <>
           <span className="muted">Done on {transaction.follow_up_at?.slice(0, 10) ?? "—"}</span>
-          <button className="button secondary" onClick={() => annotate({ follow_up: "open" })}>Reopen</button>
+          <button className="btn sm" onClick={() => annotate({ follow_up: "open" })}>Reopen</button>
         </>
       )}
     </div>
@@ -485,12 +486,11 @@ function FollowUpFilterControl({
       {FOLLOW_UP_FILTERS.map(([mode, label]) => (
         <button
           key={mode}
-          className={value === mode ? "on" : ""}
           aria-pressed={value === mode}
           onClick={() => onChange(mode)}
         >
           {label}
-          {mode === "open" && openCount ? <> <span className="segmented-count">{openCount}</span></> : null}
+          {mode === "open" && openCount ? <> <span className="count">{openCount}</span></> : null}
         </button>
       ))}
     </div>
@@ -635,10 +635,11 @@ export function TransactionsPanel({
         <div className="transaction-filters">
           <FollowUpFilterControl value={followUpFilter} openCount={openFollowUps} onChange={onFollowUpFilter} />
           {selectedCategory && (
-            <button className="active-filter" onClick={onClearCategory}>
+            <button className="btn active-filter" onClick={onClearCategory}>
               {selectedCategory.flow_type === "own_transfer"
                 ? selectedCategory.name
-                : `${selectedCategory.name} · ${selectedCategory.flow_type}`} ×
+                : `${selectedCategory.name} · ${selectedCategory.flow_type}`}{" "}
+              <Icon name="x" />
             </button>
           )}
           <input
@@ -651,7 +652,7 @@ export function TransactionsPanel({
             onKeyDown={clearOnEscape(() => onSearch(""))}
           />
           {search.trim() && !isAmountQuery(search) && (
-            <button className="button secondary" onClick={onRuleFromSearch}>Make rule</button>
+            <button className="btn" onClick={onRuleFromSearch}>Make rule</button>
           )}
         </div>
       </div>
@@ -734,14 +735,14 @@ export function TransactionsPanel({
                         {categoryEditor?.transactionId === transaction.id ? categoryEditor.element
                           : uncounted ? <UncountedTag transaction={transaction} /> : (
                           <button
-                            className={`transaction-category-label${isUncategorized(transaction) ? " uncategorized-label" : ""}`}
+                            className={`btn sm transaction-category-label${isUncategorized(transaction) ? " uncategorized-label" : ""}`}
                             aria-label={`Change category: ${category}`}
                             onClick={(event) => {
                               event.stopPropagation();
                               onEditCategory(transaction);
                             }}
                           >
-                            {category}
+                            <span>{category}</span>
                           </button>
                         )}
                       </td>

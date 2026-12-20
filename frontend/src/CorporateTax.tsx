@@ -78,7 +78,7 @@ function YearEstimate({
         <p className="muted small">The prepayments for {year.year} are closed.</p>
       ) : (
         <div className="plan-actions">
-          <button className="button secondary" disabled={busy || !advised} onClick={onAdvice}>Use advice for {year.year}</button>
+          <button className="btn sm" disabled={busy || !advised} onClick={onAdvice}>Use advice for {year.year}</button>
         </div>
       )}
       {year.assumptions.length > 0 && (
@@ -156,8 +156,8 @@ export function CorporateTaxSection({
           </ul>
           {error && <p className="recurring-error" role="alert">{error}</p>}
           <div className="plan-actions">
-            <button className="button primary" disabled={busy} onClick={() => void apply(confirming)}>Replace planned items</button>
-            <button className="button secondary" onClick={() => setConfirming(null)}>Cancel</button>
+            <button className="btn primary" disabled={busy} onClick={() => void apply(confirming)}>Replace planned items</button>
+            <button className="btn" onClick={() => setConfirming(null)}>Cancel</button>
           </div>
         </Dialog>
       )}

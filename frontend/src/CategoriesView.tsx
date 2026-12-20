@@ -4,6 +4,7 @@ import { api, errorMessage } from "./api";
 import { euroNumber, exactMoney, money, overviewNumber } from "./format";
 import { clearOnEscape, useArrowSelection, useSignal } from "./hooks";
 import { FIELDS, MATCH_MODE_LABELS } from "./ruleFields";
+import { Icon } from "./Icon";
 
 const UNCATEGORIZED = "Uncategorized";
 const LATEST_TRANSACTIONS = 30;
@@ -136,7 +137,7 @@ function CategoryRow({
               ))}
             </select>
             <button
-              className="icon-button delete-rule"
+              className="btn sm square danger"
               aria-label={`Remove category ${category.name}`}
               title="Remove category"
               disabled={busy}
@@ -144,7 +145,7 @@ function CategoryRow({
                 event.stopPropagation();
                 onRemove();
               }}
-            >×</button>
+            ><Icon name="x" /></button>
           </>
         )}
       </td>
@@ -192,7 +193,7 @@ function CategoryDetails({
       <div className="impact-heading">
         <h3>{category.name}</h3>
         {category.name !== UNCATEGORIZED && (
-          <button className="button secondary" onClick={() => onEditRules(category)}>Edit rules</button>
+          <button className="btn sm" onClick={() => onEditRules(category)}>Edit rules</button>
         )}
       </div>
       <p className="impact-summary">
@@ -214,7 +215,7 @@ function CategoryDetails({
               {rule.flow_type !== "expense" && <span className="muted"> · {rule.flow_type}</span>}
               <span className="muted category-rule-wins"> {rule.first_match_count} / {rule.match_count}</span>
               {(rule.itemized_count ?? 0) > 0 && (
-                <span className="health-tag category-rule-tag" title={`${rule.itemized_count} of ${rule.match_count} matches are card payments replaced by their statement's purchases; they keep this category but don't count in totals`}>{rule.itemized_count} itemized</span>
+                <span className="tag category-rule-tag" title={`${rule.itemized_count} of ${rule.match_count} matches are card payments replaced by their statement's purchases; they keep this category but don't count in totals`}>{rule.itemized_count} itemized</span>
               )}
             </li>
           ))}
@@ -389,7 +390,7 @@ export function CategoriesView({
               onChange={(event) => setFilter(event.target.value)}
               onKeyDown={clearOnEscape(() => setFilter(""))}
             />
-            <button className="icon-button" aria-label="Close categories" onClick={onClose}>×</button>
+            <button className="btn square" aria-label="Close categories" onClick={onClose}><Icon name="x" /></button>
           </div>
         </div>
         <p className="muted small">

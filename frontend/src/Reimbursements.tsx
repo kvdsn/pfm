@@ -148,7 +148,7 @@ export function ReimbursementsSection({
     <section className="panel plan-panel" aria-label="Reimbursements">
       <div className="plan-heading-row">
         <h4 className="plan-heading">Reimbursements <span className="count">{claims.length}</span></h4>
-        <button className="button secondary" onClick={() => { setError(""); setAdding(true); }} disabled={adding}>Add claim</button>
+        <button className="btn sm" onClick={() => { setError(""); setAdding(true); }} disabled={adding}>Add claim</button>
       </div>
       <p className="muted small">What Business owes Personal for business costs paid privately; the forecast expects each open claim to be repaid.</p>
       {data && (
@@ -182,7 +182,7 @@ export function ReimbursementsSection({
                 />
               </label>
               <div className="plan-actions">
-                <button type="button" className="button secondary" disabled={searching} onClick={() => void search()}>Search</button>
+                <button type="button" className="btn" disabled={searching} onClick={() => void search()}>Search</button>
               </div>
               {draft.results && (draft.results.length > 0 ? (
                 <ul className="plan-list claim-results" aria-label="Expenses found">
@@ -190,7 +190,7 @@ export function ReimbursementsSection({
                     <li key={item.id}>
                       <button
                         type="button"
-                        className={`button secondary${draft.source?.id === item.id ? " active" : ""}`}
+                        className="btn sm"
                         aria-pressed={draft.source?.id === item.id}
                         onClick={() => pick(item)}
                       >
@@ -238,8 +238,8 @@ export function ReimbursementsSection({
           </label>
           {error && <p className="recurring-error plan-form-error" role="alert">{error}</p>}
           <div className="plan-actions">
-            <button type="submit" className="button primary" disabled={busy}>Add</button>
-            <button type="button" className="button secondary" onClick={() => { setAdding(false); setDraft(emptyDraft); setError(""); }}>Cancel</button>
+            <button type="submit" className="btn primary" disabled={busy}>Add</button>
+            <button type="button" className="btn" onClick={() => { setAdding(false); setDraft(emptyDraft); setError(""); }}>Cancel</button>
           </div>
         </form>
       )}
@@ -259,11 +259,11 @@ export function ReimbursementsSection({
                     {money(claim.amount)}{claim.share !== null && <span className="muted"> · {claim.share}%</span>}
                   </td>
                   <td className="nowrap">
-                    <span className={`pay-tag${claim.paid ? "" : " tag-amber"}`}>{status(claim)}</span>
+                    <span className={claim.paid ? "tag" : "badge warn"}>{status(claim)}</span>
                   </td>
                   <td className="rules-actions">
                     {claim.paid ? (
-                      <button className="button secondary" aria-label={`Reopen claim ${claim.description}`} disabled={busy} onClick={() => void patch(claim, { paid_transaction_id: null }, "Reopened the claim.")}>Reopen</button>
+                      <button className="btn sm" aria-label={`Reopen claim ${claim.description}`} disabled={busy} onClick={() => void patch(claim, { paid_transaction_id: null }, "Reopened the claim.")}>Reopen</button>
                     ) : (
                       <select
                         className="claim-paid-select"
@@ -278,7 +278,7 @@ export function ReimbursementsSection({
                         ))}
                       </select>
                     )}
-                    <button className="button secondary" aria-label={`Delete claim ${claim.description}`} disabled={busy} onClick={() => void remove(claim)}>Delete</button>
+                    <button className="btn sm" aria-label={`Delete claim ${claim.description}`} disabled={busy} onClick={() => void remove(claim)}>Delete</button>
                   </td>
                 </tr>
               ))}
