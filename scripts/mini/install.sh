@@ -1,7 +1,8 @@
 #!/bin/bash
 # Set up the app on the Mac mini as the be.vdsn.pfm.app LaunchAgent.
 #   scripts/mini/install.sh <backup folder> [--no-load]
-# Makes .venv from requirements.lock (Python: $PFM_PYTHON, default the Command Line Tools' python3),
+# Makes .venv from requirements.lock (Python: $PFM_PYTHON, default uv's Python 3.13; a LaunchAgent on the
+# Command Line Tools' Python can't open the Proton Drive folder),
 # writes ~/Library/LaunchAgents/be.vdsn.pfm.app.plist with the backup folder in its environment, and
 # loads it unless --no-load. The backup folder is never written into the repository.
 set -euo pipefail
@@ -9,7 +10,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LABEL=be.vdsn.pfm.app
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOGS="$HOME/Library/Logs/pfm"
-PYTHON="${PFM_PYTHON:-/Library/Developer/CommandLineTools/usr/bin/python3}"
+PYTHON="${PFM_PYTHON:-$(/opt/homebrew/bin/uv python find 3.13)}"
 
 BACKUP_DIR="${1:-}"
 LOAD=1

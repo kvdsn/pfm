@@ -4,24 +4,26 @@ A local-only personal finance manager: it imports bank and card exports, categor
 
 ## Run, build, test
 
-- **Database:** `data/finance.sqlite3`. The whole `data/` folder is git-ignored. Copies of imported files are in `source-data/` in the backup folder (in `data/` only when `PFM_BACKUP_DIR` is unset).
+- **Where it runs:** the owner's live app runs on the Mac mini (`ssh homeserver`, since 20 Dec 2026) as the LaunchAgent `be.vdsn.pfm.app`, from `~/Developer/pfm` there on `main`, on 127.0.0.1:8000, with Python 3.13 (uv's; the Command Line Tools' Python 3.9 there can't reach the Proton Drive backup folder from a LaunchAgent). The owner reaches it through Tailscale Serve (port 8443) or `ssh -L 8000:127.0.0.1:8000 homeserver`. Code is changed on the MacBook and pushed; `docs/plans/move-to-mac-mini.md` has the details.
+  - **Setup:** `scripts/mini/install.sh <backup folder>` (venv from `requirements.lock`, the plist with `PFM_BACKUP_DIR`, load); `scripts/mini/run.sh` rebuilds the frontend on start when its sources changed. Log: `~/Library/Logs/pfm/app.log` on the mini.
+  - **The MacBook** has no live database: its old copy is archived as `data/finance-before-mini-2026-12-20.sqlite3`. Never start the app there on port 8000 against `data/`: it would silently create an empty database.
+- **Database:** `data/finance.sqlite3` on the mini. The whole `data/` folder is git-ignored. Copies of imported files are in `source-data/` in the backup folder (in `data/` only when `PFM_BACKUP_DIR` is unset).
   - Leave `PFM_HOME` unset.
-  - `PFM_BACKUP_DIR` is the user's synced backup folder. Read it from the running server (`ps eww -o command= -p <pid>`) or ask, and never write it into the repo.
+  - `PFM_BACKUP_DIR` is the user's synced backup folder. Read it from the mini's plist (`plutil -p ~/Library/LaunchAgents/be.vdsn.pfm.app.plist`) or ask, and never write it into the repo.
   - An empty app usually means `PFM_HOME` is set or the database is missing: the app silently creates an empty one.
-- **Start the app** with absolute paths, because a relative `.venv/bin/python` fails from `frontend/`:
+- **Start the app by hand** (tests, demo) with absolute paths, because a relative `.venv/bin/python` fails from `frontend/`:
   `cd <repo> && env -u PFM_HOME PFM_BACKUP_DIR=<backup folder> PYTHONPATH=<repo>/backend <repo>/.venv/bin/python -m pfm`
   It serves `http://127.0.0.1:8000`. On start, `initialize` migrates the schema, after a "before upgrade" backup when needed.
-- **Before handing back:**
-  - **After backend changes:** restart the user's server on port 8000, or the rebuilt frontend talks to an old API.
-  - **After frontend changes:** run `cd frontend && npm run build`.
+- **Before handing back:** commit and push, then update and restart the live app: `ssh homeserver 'cd ~/Developer/pfm && git pull --ff-only && launchctl kickstart -k gui/501/be.vdsn.pfm.app'`. The restart rebuilds the frontend when needed; check the log for "starting pfm (<commit>)". Run `cd frontend && npm run build` on the MacBook too when you test there.
 - **Checks:**
   - **Backend:** `.venv/bin/python -m unittest discover -s tests`. Tests clear `PFM_BACKUP_DIR`/`PFM_HOME` themselves; keep it that way.
   - **Frontend:** `cd frontend && npx tsc --noEmit -p . && npm test` (vitest, jsdom).
   - **Layout:** `cd frontend && npm run layout-check`.
 - **Data-changing tests** (restore, apply, undo, merge, import) never run on the live database:
-  1. Copy it with SQLite's backup API to the scratchpad.
-  2. Run a second server on port 8001 with `PFM_HOME`/`PFM_BACKUP_DIR` pointing at the copy: `python -c "import uvicorn; uvicorn.run('pfm.server:create_app', factory=True, port=8001)"`.
+  1. Copy it on the mini with SQLite's backup API to `/tmp`, `scp` it to the scratchpad, and delete the mini's copy.
+  2. Run a second server on the MacBook on port 8001 with `PFM_HOME`/`PFM_BACKUP_DIR` pointing at the copy: `python -c "import uvicorn; uvicorn.run('pfm.server:create_app', factory=True, port=8001)"`.
   3. Delete the copy afterwards.
+- **Layout check:** it reads `http://127.0.0.1:8000`, so open the tunnel first (`ssh -fN -L 8000:127.0.0.1:8000 homeserver`), or point `PFM_URL` at a port-8001 copy.
 
 ## Code map
 

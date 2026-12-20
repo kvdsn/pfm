@@ -1,4 +1,4 @@
-# Exact versions of the running app (pip freeze of the MacBook's .venv, 20 Dec 2026, Python 3.9). Installed by scripts/mini/install.sh.
+# Exact versions of the running app (pip freeze, 20 Dec 2026; tested on Python 3.9 and 3.13). Installed by scripts/mini/install.sh.
 annotated-doc==0.0.5
 annotated-types==0.7.0
 anyio==4.12.1

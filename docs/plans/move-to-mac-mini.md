@@ -1,6 +1,6 @@
 # Move the app to the Mac mini
 
-Planned 20 Dec 2026. Goal: the real app runs on the Mac mini (`homeserver`) as a LaunchAgent, so it keeps running with the MacBook closed and survives reboots. The MacBook keeps the code and the sessions that change it; the mini runs the app and holds the only live database.
+Planned and **done 20 Dec 2026** (all four decisions as recommended; P3 changed during the move, see below). Goal: the real app runs on the Mac mini (`homeserver`) as a LaunchAgent, so it keeps running with the MacBook closed and survives reboots. The MacBook keeps the code and the sessions that change it; the mini runs the app and holds the only live database.
 
 Nothing in this file names the backup folder, account names or amounts: they stay on the machines.
 
@@ -15,7 +15,7 @@ Nothing in this file names the backup folder, account names or amounts: they sta
 |---|---|---|
 | P1 | How to reach the app | **Tailscale Serve on its own port**, `https://<mini tailnet name>:8443` → `127.0.0.1:8000`, tailnet only. The app keeps listening on 127.0.0.1: it has no login and holds all the finance data, so never the plain LAN. Until the MacBook's Tailscale runs: `ssh -L 8000:127.0.0.1:8000 homeserver`, which also keeps `http://127.0.0.1:8000` working for the layout check. |
 | P2 | Backup folder on the mini | **The same Proton Drive folder**, at the same absolute path, so backup history continues. Set only in the mini's plist, never in git. |
-| P3 | Python | **Keep 3.9.6 for the move**, with the MacBook's exact package versions; no new risk on moving day. An upgrade (uv's 3.13) is its own task afterwards: 3.9 is past end of life. |
+| P3 | Python | Keep 3.9.6 for the move. **Changed during the move, with the user's OK:** a LaunchAgent on the Command Line Tools' Python 3.9 gets "Operation not permitted" on the Proton Drive folder (macOS privacy control; allowing the prompt didn't help), while uv's Python 3.13, which myhome's agents already use, has access. The mini runs on 3.13.18 with the same package versions; all 534 backend tests pass there. |
 | P4 | The MacBook's copy afterwards | **Rename it** to `data/finance-before-mini-2026-12-20.sqlite3` (kept as an archive), so no MacBook start can silently write to a stale copy. |
 
 ## Code (one commit, before the cut-over)
@@ -30,17 +30,23 @@ Nothing in this file names the backup folder, account names or amounts: they sta
 
 Prep (nothing changes for the running app):
 
-1. [ ] Commit the code above; on the mini, `git pull --ff-only` and run `install.sh` **without loading** the agent; run the backend tests there (`unittest`) and `npm ci && npm run build`.
-2. [ ] Rehearsal: copy the database to the mini (SQLite backup API → `scp`) into a scratch folder, start the app on port 8001 with `PFM_HOME` set to it and a scratch backup folder, compare its API with the MacBook's (step 6's checks), stop it and delete the copy.
+1. [x] Commit the code above; on the mini, `git pull --ff-only` and run `install.sh` **without loading** the agent; run the backend tests there (`unittest`) and `npm ci && npm run build`.
+2. [x] Rehearsal: copy the database to the mini (SQLite backup API → `scp`) into a scratch folder, start the app on port 8001 with `PFM_HOME` set to it and a scratch backup folder, compare its API with the MacBook's (step 6's checks), stop it and delete the copy.
 
 Cut-over (a few minutes without the app; **needs the user's go**):
 
-3. [ ] MacBook: stop the app (its PID on port 8000). `PRAGMA wal_checkpoint(TRUNCATE)`, `PRAGMA integrity_check`. Record the row count of every table, the SHA-256 of `finance.sqlite3`, and save the JSON of `/api/accounts/overview` and `/api/report` for each entity (taken just before stopping).
-4. [ ] Copy `data/finance.sqlite3` and `data/manual-backups/` to the mini's `~/Developer/pfm/data/` (`scp`, never git). On the mini: the same SHA-256, integrity check and row counts.
-5. [ ] Mini: load `be.vdsn.pfm.app`; check it listens on 127.0.0.1:8000 only.
-6. [ ] Compare: the mini's `/api/accounts/overview` and `/api/report` (each entity) equal the MacBook's saved JSON. Make one manual backup from the app (Accounts → Backups) and see the file appear in the backup folder, with the backup list showing the old history.
-7. [ ] Access (P1): `tailscale serve --bg --https=8443 http://127.0.0.1:8000`; check from the mini that the page and an API call answer through it.
-8. [ ] MacBook: rename the old database (P4). Reboot test: `launchctl kickstart -k`, and if the user agrees, a reboot of the mini later.
-9. [ ] Docs: AGENTS.md, README, the front desk's `projects.md` ("runs on: mini"); tick these steps.
+3. [x] MacBook: stop the app (its PID on port 8000). `PRAGMA wal_checkpoint(TRUNCATE)`, `PRAGMA integrity_check`. Record the row count of every table, the SHA-256 of `finance.sqlite3`, and save the JSON of `/api/accounts/overview` and `/api/report` for each entity (taken just before stopping).
+4. [x] Copy `data/finance.sqlite3` and `data/manual-backups/` to the mini's `~/Developer/pfm/data/` (`scp`, never git). On the mini: the same SHA-256, integrity check and row counts.
+5. [x] Mini: load `be.vdsn.pfm.app`; check it listens on 127.0.0.1:8000 only.
+6. [x] Compare: the mini's `/api/accounts/overview` and `/api/report` (each entity) equal the MacBook's saved JSON. Make one manual backup from the app (Accounts → Backups) and see the file appear in the backup folder, with the backup list showing the old history.
+7. [x] Access (P1): `tailscale serve --bg --https=8443 http://127.0.0.1:8000`; check from the mini that the page and an API call answer through it.
+8. [x] MacBook: rename the old database (P4). Reboot test: `launchctl kickstart -k`, and if the user agrees, a reboot of the mini later.
+9. [x] Docs: AGENTS.md, README, the front desk's `projects.md` ("runs on: mini"); tick these steps.
 
 Roll back at any point before step 8: stop the mini's agent (`launchctl bootout gui/501/be.vdsn.pfm.app`) and start the MacBook's app again; its database is untouched until step 8.
+
+## Result (20 Dec 2026)
+
+- Cut over at about 19:00. The database's SHA-256, integrity check and the row counts of all 24 tables matched on both sides; the mini's `/api/accounts/overview`, `/api/accounts` and `/api/report` for each entity equal the MacBook's, before and after the switch to 3.13.
+- From 16 Dec the MacBook's app had written backups to another Proton Drive folder (a session restart picked it up); those 4 backups were copied into the backup folder, which now holds the full history. A test backup ("after moving to the mini") was written there by the mini's app.
+- KeepAlive restarts the app after it is killed. A reboot of the mini hasn't been tried yet.
