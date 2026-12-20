@@ -14,7 +14,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
 - **Start the app by hand** (tests, demo) with absolute paths, because a relative `.venv/bin/python` fails from `frontend/`:
   `cd <repo> && env -u PFM_HOME PFM_BACKUP_DIR=<backup folder> PYTHONPATH=<repo>/backend <repo>/.venv/bin/python -m pfm`
   It serves `http://127.0.0.1:8000`. On start, `initialize` migrates the schema, after a "before upgrade" backup when needed.
-- **Before handing back:** commit and push, then update and restart the live app: `ssh homeserver 'cd ~/Developer/pfm && git pull --ff-only && launchctl kickstart -k gui/501/be.vdsn.pfm.app'`. The restart rebuilds the frontend when needed; check the log for "starting pfm (<commit>)". Run `cd frontend && npm run build` on the MacBook too when you test there.
+- **Before handing back:** commit and push, then update and restart the live app: `ssh homeserver 'cd ~/Developer/pfm && git fetch -q origin main && git merge --ff-only origin/main && launchctl kickstart -k gui/501/be.vdsn.pfm.app'`. The restart rebuilds the frontend when needed; check the log for "starting pfm (<commit>)". Run `cd frontend && npm run build` on the MacBook too when you test there.
 - **Checks:**
   - **Backend:** `.venv/bin/python -m unittest discover -s tests`. Tests clear `PFM_BACKUP_DIR`/`PFM_HOME` themselves; keep it that way.
   - **Frontend:** `cd frontend && npx tsc --noEmit -p . && npm test` (vitest, jsdom).
