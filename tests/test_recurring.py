@@ -634,24 +634,31 @@ class ManualTests(RecurringFixture):
 
 class ManualGroupTests(RecurringFixture):
     def test_a_payment_added_for_a_group_follows_its_transactions(self):
+        # Fixed days, also at the end of a month and a year; a merchant per day keeps the groups apart.
+        days = ["2026-06-15", "2026-10-31", "2026-12-07", "2026-12-27", "2026-12-31", "2027-01-01", "2027-02-28", "2028-02-29"]
+        for number, today in enumerate(map(date.fromisoformat, days)):
+            with self.subTest(today=today.isoformat()):
+                self.check_group_payment(f"Lease Co {'ABCDEFGH'[number]}", today)
+
+    def check_group_payment(self, merchant, today):
         # Too new and irregular to be suggested: a partial first payment, then two monthly ones.
-        first = TODAY - timedelta(days=80)
-        regular = [_add_months(TODAY.replace(day=7), -back) for back in (2, 1)]
-        regular = [day if day <= TODAY else _add_months(day, -1) for day in regular]
-        self.add("Lease Co", [(first, -151.80)] + [(day, -455.50) for day in regular])
-        self.assertIsNone(self.candidate("Lease Co"))
-        groups = core.recurring_groups(self.database, "personal", today=TODAY)
-        lease = next(group for group in groups if group["merchant"] == "Lease Co")
+        regular = [_add_months(today.replace(day=7), -back) for back in (2, 1)]
+        first = regular[0] - timedelta(days=20)
+        self.add(merchant, [(first, -151.80)] + [(day, -455.50) for day in regular])
+        suggested = core.list_recurring(self.database, "personal", today)["candidates"]
+        self.assertNotIn(merchant, [item["merchant"] for item in suggested])
+        groups = core.recurring_groups(self.database, "personal", today=today)
+        lease = next(group for group in groups if group["merchant"] == merchant)
         self.assertEqual((lease["kind"], lease["count"], lease["first_date"], lease["last_amount"]), ("", 3, first.isoformat(), "-455.50"))
-        end = _add_months(TODAY, 40).isoformat()
+        end = _add_months(today, 40).isoformat()
         item = core.add_recurring(
-            self.database, "personal", "Lease Co", "monthly", "-455,50", first.isoformat(),
-            day_of_month=7, end_date=end, kind="", today=TODAY,
+            self.database, "personal", merchant, "monthly", "-455,50", first.isoformat(),
+            day_of_month=7, end_date=end, kind="", today=today,
         )
         self.assertEqual((item["last_date"], item["next_date"]), (regular[-1].isoformat(), _add_months(regular[-1], 1).isoformat()))
         self.assertEqual(item["end_date"], end)
         # The group now has its payment, so it is offered no more.
-        self.assertNotIn("Lease Co", [g["merchant"] for g in core.recurring_groups(self.database, "personal", today=TODAY)])
+        self.assertNotIn(merchant, [g["merchant"] for g in core.recurring_groups(self.database, "personal", today=today)])
 
     def test_a_kind_must_name_an_existing_group(self):
         self.add("Lease Co", [(TODAY - timedelta(days=10), -455.50)])
