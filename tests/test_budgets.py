@@ -23,7 +23,7 @@ class BudgetFixture(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.root = Path(self.temp_dir.name)
         self.database = self.root / "finance.sqlite3"
-        self.client = TestClient(create_app(self.database, self.root / "dist"))
+        self.client = TestClient(create_app(self.database, self.root / "dist"), headers={"Content-Type": "application/json"})
         self.addCleanup(self.client.close)
         self.travel = core.add_category(self.database, "personal", "Travel")["id"]
         self.food = core.add_category(self.database, "personal", "Food")["id"]

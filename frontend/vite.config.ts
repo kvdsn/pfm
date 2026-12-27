@@ -7,7 +7,8 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     proxy: {
-      "/api": "http://127.0.0.1:8000",
+      // Keep the page's own host, which the server compares with the Origin of a write.
+      "/api": { target: "http://127.0.0.1:8000", changeOrigin: false },
     },
   },
   test: {

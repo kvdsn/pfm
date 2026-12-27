@@ -40,7 +40,7 @@ class RecurringFixture(unittest.TestCase):
         self.root = Path(self.temp_dir.name)
         self.database = self.root / "finance.sqlite3"
         core.initialize(self.database)
-        self.client = TestClient(create_app(self.database, self.root / "dist"))
+        self.client = TestClient(create_app(self.database, self.root / "dist"), headers={"Content-Type": "application/json"})
         self.addCleanup(self.client.close)
         self.staging = {}
         self.balance = itertools.count(1)

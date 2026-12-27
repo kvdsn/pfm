@@ -5,12 +5,13 @@ A local-only personal finance manager: it imports bank and card exports, categor
 ## Run, build, test
 
 - **Where it runs:** the owner's live app runs on the Mac mini (`ssh homeserver`, since 20 Dec 2026) as the LaunchAgent `be.vdsn.pfm.app`, from `~/Developer/pfm` there on `main`, on 127.0.0.1:8000, with Python 3.13 (uv's; the Command Line Tools' Python 3.9 there can't reach the Proton Drive backup folder from a LaunchAgent). The owner reaches it through Tailscale Serve (port 8443) or `ssh -L 8000:127.0.0.1:8000 homeserver`. Code is changed on the MacBook and pushed; `docs/plans/move-to-mac-mini.md` has the details.
-  - **Setup:** `scripts/mini/install.sh <backup folder>` (venv from `requirements.lock`, the plist with `PFM_BACKUP_DIR`, load); `scripts/mini/run.sh` rebuilds the frontend on start when its sources changed. Log: `~/Library/Logs/pfm/app.log` on the mini.
+  - **Setup:** `scripts/mini/install.sh <backup folder>` (venv from `requirements.lock`, the plist with `PFM_BACKUP_DIR` and `PFM_ALLOWED_HOSTS`, load); `scripts/mini/run.sh` rebuilds the frontend on start when its sources changed. Log: `~/Library/Logs/pfm/app.log` on the mini.
   - **The MacBook** has no live database: its old copy is archived as `data/finance-before-mini-2026-12-20.sqlite3`. Never start the app there on port 8000 against `data/`: it would silently create an empty database.
 - **Database:** `data/finance.sqlite3` on the mini. The whole `data/` folder is git-ignored. Copies of imported files are in `source-data/` in the backup folder (in `data/` only when `PFM_BACKUP_DIR` is unset).
   - Leave `PFM_HOME` unset.
   - `PFM_BACKUP_DIR` is the user's synced backup folder. Read it from the mini's plist (`plutil -p ~/Library/LaunchAgents/be.vdsn.pfm.app.plist`) or ask, and never write it into the repo.
   - An empty app usually means `PFM_HOME` is set or the database is missing: the app silently creates an empty one.
+- **`PFM_ALLOWED_HOSTS`** (in the mini's plist) holds the names the app answers on besides localhost. A new address must be added there first, or the app answers it with "Invalid host header". Never write the name into the repo. `kickstart` doesn't reread the plist; after changing it, use `launchctl bootout` and `bootstrap`.
 - **Start the app by hand** (tests, demo) with absolute paths, because a relative `.venv/bin/python` fails from `frontend/`:
   `cd <repo> && env -u PFM_HOME PFM_BACKUP_DIR=<backup folder> PYTHONPATH=<repo>/backend <repo>/.venv/bin/python -m pfm`
   It serves `http://127.0.0.1:8000`. On start, `initialize` migrates the schema, after a "before upgrade" backup when needed.
@@ -30,6 +31,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
 **Backend** (`backend/pfm`):
 - **`server.py`:** every `/api/*` endpoint in `create_app`.
   - `safety_backup()` runs before risky endpoints.
+  - `check_writes` and `TrustedHostMiddleware`: writes must be same-origin and `application/json`, also without a body (`api.ts` adds the header); only `FILE_UPLOAD_PATH` takes another type. Scripts and tests that write must send that header.
   - `LookupError` maps to 404 and `ValueError` to 400.
 - **`core/database.py`:** schema, `connect()` (one connection per call), `initialize()` with migrations, and backups (create, list, prune, restore).
 - **`demo.py`:** `python -m pfm.demo` builds a demo database from made-up KBC exports through the normal import. Keep it working when imports, categories or forecast settings change; `tests/test_demo.py` checks it.

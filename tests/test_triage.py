@@ -206,7 +206,7 @@ class TriageTests(unittest.TestCase):
         self.assertEqual(len(self.groups()), 2)
 
     def test_endpoints(self):
-        with TestClient(create_app(self.database, Path(self.temp_dir.name) / "dist")) as client:
+        with TestClient(create_app(self.database, Path(self.temp_dir.name) / "dist"), headers={"Content-Type": "application/json"}) as client:
             self.import_rows([
                 transaction(ACCOUNT, "01/05/2026", "-10,00", "90,00", "Shop"),
                 transaction(ACCOUNT, "02/05/2026", "-10,00", "80,00", "Shop"),

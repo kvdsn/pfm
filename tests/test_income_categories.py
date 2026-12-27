@@ -284,7 +284,7 @@ class IncomeEndpointTests(unittest.TestCase):
         dist = root / "dist"
         (dist / "assets").mkdir(parents=True)
         (dist / "index.html").write_text("<html>app</html>")
-        self.client = TestClient(create_app(self.database, dist))
+        self.client = TestClient(create_app(self.database, dist), headers={"Content-Type": "application/json"})
         self.addCleanup(self.client.close)
         self.category_id = self.client.post(
             "/api/categories", json={"account_type": "personal", "name": "Groceries"}

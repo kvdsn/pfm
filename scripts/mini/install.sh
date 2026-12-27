@@ -4,7 +4,8 @@
 # Makes .venv from requirements.lock (Python: $PFM_PYTHON, default uv's Python 3.13; a LaunchAgent on the
 # Command Line Tools' Python can't open the Proton Drive folder),
 # writes ~/Library/LaunchAgents/be.vdsn.pfm.app.plist with the backup folder in its environment, and
-# loads it unless --no-load. The backup folder is never written into the repository.
+# loads it unless --no-load. PFM_ALLOWED_HOSTS (comma-separated names, no port) lists the names the app
+# answers on besides localhost; without it, the names in the current plist are kept. The backup folder is never written into the repository.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LABEL=be.vdsn.pfm.app
@@ -26,6 +27,10 @@ fi
 "$REPO/.venv/bin/python" -m pip install --quiet --upgrade pip
 "$REPO/.venv/bin/python" -m pip install --quiet -r "$REPO/requirements.lock"
 
+ALLOWED_HOSTS="${PFM_ALLOWED_HOSTS:-$(plutil -extract EnvironmentVariables.PFM_ALLOWED_HOSTS raw -o - "$PLIST" 2>/dev/null || true)}"
+case "$ALLOWED_HOSTS" in *"Could not extract"*) ALLOWED_HOSTS="" ;; esac
+[ -n "$ALLOWED_HOSTS" ] || echo "PFM_ALLOWED_HOSTS is not set: the app will answer only on localhost" >&2
+
 mkdir -p "$LOGS" "$(dirname "$PLIST")"
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 cat > "$PLIST" <<PLIST
@@ -42,6 +47,7 @@ cat > "$PLIST" <<PLIST
   <key>EnvironmentVariables</key>
   <dict>
     <key>PFM_BACKUP_DIR</key><string>$(xml "$BACKUP_DIR")</string>
+    <key>PFM_ALLOWED_HOSTS</key><string>$(xml "$ALLOWED_HOSTS")</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

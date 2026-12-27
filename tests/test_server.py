@@ -30,7 +30,7 @@ class ServerTests(unittest.TestCase):
         (self.dist / "index.html").write_text("<html>app</html>")
         (self.dist / "assets" / "app.js").write_text("console.log('app')")
         (root / "secret.txt").write_text("outside the build")
-        self.client = TestClient(create_app(self.database, self.dist))
+        self.client = TestClient(create_app(self.database, self.dist), headers={"Content-Type": "application/json"})
 
     def tearDown(self):
         self.client.close()
@@ -122,7 +122,7 @@ class ServerTests(unittest.TestCase):
     def test_backups_go_to_the_configured_folder(self):
         target = Path(self.temp_dir.name) / "synced"
         os.environ["PFM_BACKUP_DIR"] = str(target)
-        with TestClient(create_app(self.database, self.dist)) as client:
+        with TestClient(create_app(self.database, self.dist), headers={"Content-Type": "application/json"}) as client:
             created = client.post("/api/backups", json={"label": "x"})
             self.assertEqual(created.status_code, 201)
             self.assertTrue((target / created.json()["name"]).is_file())

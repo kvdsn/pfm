@@ -148,6 +148,11 @@ For Personal and Business, the forecast is compared with what happened.
 
 The Forecast switch (S) hides all projections from the year table, the graph and the year tabs, and the comparison with them.
 
+## Access
+
+- **Addresses:** the app answers on `localhost` and `127.0.0.1`, plus the names in `PFM_ALLOWED_HOSTS`. Any other name gets "Invalid host header".
+- **Changes** are accepted only from the app's own page, as JSON. Uploading an import file is the one change that isn't JSON.
+
 ## Backups
 
 - **Where:** backups go to `PFM_BACKUP_DIR`, or next to the database. Each is a `finance-backup-<date>-<time>[-note].sqlite3` file.

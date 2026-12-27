@@ -15,7 +15,7 @@ cd frontend && npm install && npm run build && cd ..
 PFM_BACKUP_DIR=/path/to/backup-folder PYTHONPATH=backend .venv/bin/python -m pfm
 ```
 
-Then open `http://127.0.0.1:8000`.
+Then open `http://127.0.0.1:8000`. To open the app under another name, such as a Tailscale name, set `PFM_ALLOWED_HOSTS` to that name (comma-separated for several, without the port).
 
 To try the app without your own bank exports, build a demo database with made-up data and start the app on it:
 

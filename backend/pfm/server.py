@@ -1,12 +1,15 @@
 import logging
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import core
 
@@ -310,6 +313,24 @@ def _validate_period(month: Optional[str], year: Optional[str]) -> None:
 
 
 SAFETY_BACKUP_INTERVAL = timedelta(minutes=30)
+READ_METHODS = ("GET", "HEAD")
+# The one write whose body is a file instead of JSON.
+FILE_UPLOAD_PATH = "/api/import/preview"
+
+
+def allowed_hosts() -> list[str]:
+    """The names the app answers on: this computer, plus those in PFM_ALLOWED_HOSTS (comma-separated, no port)."""
+    extra = [host.strip().lower() for host in os.environ.get("PFM_ALLOWED_HOSTS", "").split(",")]
+    return ["localhost", "127.0.0.1", "testserver", *filter(None, extra)]
+
+
+def _is_own_write(request: Request) -> bool:
+    """Whether a write comes from the app's own page: the same origin, and JSON unless it uploads a file."""
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower():
+        return False
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    return request.url.path == FILE_UPLOAD_PATH or content_type == "application/json"
 
 
 def create_app(database_path: Optional[Path] = None, frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
@@ -350,6 +371,18 @@ def create_app(database_path: Optional[Path] = None, frontend_dist: Path = FRONT
             logger.exception("Could not prune old automatic backups")
 
     app = FastAPI(title="Personal Finance Manager", docs_url=None, redoc_url=None)
+
+    @app.middleware("http")
+    async def check_writes(request: Request, call_next):
+        if request.method not in READ_METHODS and not _is_own_write(request):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "The app did not accept this change, so nothing was saved. Reload the page and try again."},
+            )
+        return await call_next(request)
+
+    # Added last, so it runs first.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
     @app.exception_handler(LookupError)
     def not_found(_: Request, error: LookupError) -> JSONResponse:

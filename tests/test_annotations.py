@@ -28,7 +28,7 @@ class AnnotationFixture(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.root = Path(self.temp_dir.name)
         self.database = self.root / "finance.sqlite3"
-        self.client = TestClient(create_app(self.database, self.root / "dist"))
+        self.client = TestClient(create_app(self.database, self.root / "dist"), headers={"Content-Type": "application/json"})
         self.addCleanup(self.client.close)
         self.import_rows("personal", [
             transaction(ACCOUNT, "10/03/2024", "-30,00", "970,00", "Hema", "ONE"),

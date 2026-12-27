@@ -6,8 +6,12 @@ export type ApiInit = Omit<RequestInit, "body"> & {
 
 export const api = async <T,>(url: string, init: ApiInit = {}): Promise<T> => {
   const { json, ...rest } = init;
+  // The server accepts writes only as JSON, also those without a body. A file upload keeps its own type.
+  const isBodylessWrite = json === undefined && rest.body === undefined && !["GET", "HEAD"].includes(rest.method ?? "GET");
   const request: RequestInit = json === undefined
-    ? rest
+    ? isBodylessWrite
+      ? { ...rest, headers: { ...rest.headers, "Content-Type": "application/json" } }
+      : rest
     : {
         ...rest,
         headers: { ...rest.headers, "Content-Type": "application/json" },

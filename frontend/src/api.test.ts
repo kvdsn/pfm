@@ -21,6 +21,27 @@ describe("api", () => {
     });
   });
 
+  it("marks a write without a body as JSON", async () => {
+    const fetchMock = vi.fn(async () => respond(200, { ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api("/api/thing/1/apply", { method: "POST" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/thing/1/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+
+  it("leaves reads and file uploads as they are", async () => {
+    const fetchMock = vi.fn(async () => respond(200, { ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api("/api/thing");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/thing", {});
+    await api("/api/upload", { method: "POST", body: "a;b" });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/upload", { method: "POST", body: "a;b" });
+  });
+
   it("raises the server's error detail", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => respond(400, { detail: "That category already exists" })));
 
