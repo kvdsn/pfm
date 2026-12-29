@@ -70,6 +70,15 @@ class BillitTrialTests(unittest.TestCase):
         self.assertNotIn(IBAN, report)
         self.assertIn("PRIVATE NAME", "\n".join(trial.compare(ours, theirs, show=True)))
 
+    def test_warns_when_billit_starts_late_or_stops_early(self):
+        ours = [entry(day, -100 - day) for day in range(1, 31)]
+        report = "\n".join(trial.compare(ours, ours[8:20]))
+        self.assertIn("Billit lacks 18 more CSV transactions", report)
+        report = "\n".join(trial.compare(ours, ours[:3]))
+        self.assertIn("too short a period", report)
+        self.assertIn("Billit lacks 27 more CSV transactions", report)
+        self.assertNotIn("WARNING", "\n".join(trial.compare(ours, ours)))
+
     def test_reports_an_account_billit_does_not_have(self):
         self.assertIn("no transactions", "\n".join(trial.compare([entry(1, -100)], [])))
 

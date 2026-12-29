@@ -223,6 +223,15 @@ def compare(csv_rows: list[Entry], billit_rows: list[Entry], show: bool = False)
         start = max(min(e.day for e in ours), min(e.day for e in theirs)) + DATE_SLACK
         end = min(max(e.day for e in ours), max(e.day for e in theirs)) - DATE_SLACK
         pairs, only_csv, only_billit = match(ours, theirs)
+        # What falls outside that period is never dropped silently: a bank link that stopped shows up here.
+        lines.append(f"  CSV covers {min(e.day for e in ours)} to {max(e.day for e in ours)}: {len(ours)} transactions")
+        lines.append(
+            f"  Billit covers {min(e.day for e in theirs)} to {max(e.day for e in theirs)}: {len(theirs)} transactions"
+        )
+        for name, unmatched, other in (("CSV", only_csv, "Billit"), ("Billit", only_billit, "the CSV")):
+            outside = sum(not start <= entry.day <= end for entry in unmatched)
+            if outside:
+                lines.append(f"  WARNING: {other} lacks {outside} more {name} transactions, outside the compared period")
         pairs = [pair for pair in pairs if start <= pair[0].day <= end]
         only_csv = [entry for entry in only_csv if start <= entry.day <= end]
         only_billit = [entry for entry in only_billit if start <= entry.day <= end]
