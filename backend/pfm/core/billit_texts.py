@@ -43,7 +43,8 @@ def bank_texts(note: str, details: str, name: str, number: str, link: str, cents
     if match := _PENSION.match(note):
         return f"{match['fund']} {booked} STORTING VIA AANKOOPPLAN PENSIOENSPAARREKENING {match['plan']}", ""
     if match := _BELFIUS.match(note):
-        return match["text"], match["memo"]
+        # Without another side it is the bank's own text, and what comes first is only a reference.
+        return match["text"], match["memo"] if name else ""
     if not name:
         if match := _CODA_CARD.match(note):
             scheme = "BANCONTACT" if match["scheme"] == "1" else "DEBIT MASTERCARD"

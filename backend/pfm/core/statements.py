@@ -73,7 +73,8 @@ def _link_settlement(db: sqlite3.Connection, statement: sqlite3.Row, amount_cent
         WHERE a.kind = 'bank' AND a.account_type = ? AND t.deleted_at IS NULL
           AND t.replaced_by_statement_id IS NULL AND t.amount_cents = ?
           AND abs(julianday(t.booking_date) - julianday(?)) <= ?
-          AND upper(t.description) LIKE '%AFREKENING%'
+          AND (upper(t.description) LIKE '%AFREKENING%'
+               OR t.fingerprint LIKE 'billit:%' AND upper(t.source_json) LIKE '%"VISA AFREKENING%')
           AND (? != 'KBC' OR replace(t.description, ' ', '') LIKE '%' || ? || '%')
         ORDER BY abs(julianday(t.booking_date) - julianday(?)), t.id
         LIMIT 1

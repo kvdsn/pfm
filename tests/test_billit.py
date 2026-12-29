@@ -340,6 +340,26 @@ class FetchTests(unittest.TestCase):
                                               "card": "4321", "debit_date": f"2026-05-{11 + number}"}, row["amount_cents"])
                 self.assertTrue(linked)
 
+    def test_a_fetched_belfius_settlement_is_replaced_by_its_card_statement(self):
+        self.import_csv(FIRST)
+        note = "VISA REF 12, VISA AFREKENING NUMMER 12 REF. : 000 VAL. 11-05"
+        self.fetch([*FIRST_ITEMS, item(20, 11, -3000, Note=note, Description="", NameCounterParty="", IBANCounterParty="")])
+        for stored in ("VISA AFREKENING NUMMER 12 REF. : 000 VAL. 11-05", "VISA REF 12"):  # the second: as first stored
+            with self.subTest(stored), connect(self.database) as db:
+                if stored == "VISA REF 12":
+                    db.execute("UPDATE transactions SET description = ?, replaced_by_statement_id = NULL "
+                               "WHERE fingerprint = 'billit:20'", (stored,))
+                row = db.execute("SELECT * FROM transactions WHERE fingerprint = 'billit:20'").fetchone()
+                self.assertEqual(row["description"], stored)
+                account = db.execute(
+                    "INSERT INTO accounts(iban, bank, account_type, kind, created_at) VALUES (?, 'Belfius', 'business', 'card', '')",
+                    (f"CARD-{stored}",)).lastrowid
+                statement = db.execute(
+                    "INSERT INTO card_statements(account_id, statement_key, debit_date) VALUES (?, 'x', '2026-05-11')",
+                    (account,)).lastrowid
+                self.assertTrue(_link_settlement(db, {"id": statement, "account_type": "business", "bank": "Belfius",
+                                                      "card": "0000", "debit_date": "2026-05-11"}, row["amount_cents"]))
+
     def test_a_dropped_connection_is_tried_once_more_but_a_refusal_is_not(self):
         address = billit.API + billit.PATHS[0]
         for error, calls in ((TimeoutError(), 2), (urllib.error.HTTPError(address, 401, "", {}, None), 1)):
