@@ -9,12 +9,12 @@ Yes for bank accounts, no for KBC credit cards, and not on one free route for ev
 | Part | Automatic? | How |
 |---|---|---|
 | Private KBC and Belfius accounts | Yes, free | Enable Banking, restricted mode |
-| Business accounts | Yes, paid | Ponto, or CODA files |
+| Business accounts | Yes; the bank link is free with a Billit subscription | Billit, otherwise Ponto |
 | Kids accounts | Unclear | Enable Banking only allows accounts of its own user; ask them if the accounts are in a child's name |
 | KBC credit cards | No | KBC doesn't offer them through its bank API; keep the CSV |
 | Belfius credit cards | Unknown | Belfius's documentation only speaks of payment accounts; assume the PDF stays |
 
-The owner must also approve the bank access again in the bank's app from time to time: 180 days at most banks, perhaps 90 at KBC. No route avoids that, except CODA.
+The owner must also approve the bank access again in the bank's app from time to time: 180 days at most banks, perhaps 90 at KBC, 90 through Billit's direct link. CODA files don't need that.
 
 ## Routes
 
@@ -24,7 +24,13 @@ The owner must also approve the bank access again in the bank's app from time to
   - The terms (9 Jan 2026) allow only "evaluation purposes or … the personal use of private individuals", and give no right to access "account information belonging to businesses". Business users may link accounts for evaluation only, until told otherwise. So don't build Business on it.
   - They can end access at any time, so file import must keep working.
 - **GoCardless (formerly Nordigen): no.** Closed to new customers since July 2025.
-- **Ponto (Isabel Group): for Business.** Aimed at businesses. Its site says the API is free to use in your own software, on top of a monthly price per linked account. Odoo's older documentation says €4 per account and approval again every 90 days; check both in Ponto before choosing.
+- **Billit (invoicing service): best for Business, if the owner uses it.**
+  - Billit already fetches bank transactions to match them with invoices. Two free links: CODA (once a day; for KBC switched on in KBC Touch, after a €0.10 check transfer) and a direct link (every 4 hours, up to 90 days back at the start, approval again every 90 days). A bank may charge for CODA itself: Belfius does.
+  - Its API returns those transactions (`GET /v1/financialTransactions`): transaction id, own and counterparty IBAN, counterparty name, amount, debit or credit, value date, description and references. Read-only use is enough for pfm.
+  - Billit describes a "non-commercial integration" to automate one's own administration, which is this case. A user reports that a personal API key does for it; Billit's guide otherwise points to OAuth, requested from support. Whether every subscription includes the API wasn't found.
+  - The API definition has no booking date and no balance per transaction. pfm needs both: check whether the value date is close enough, and fill in balances by chaining.
+  - Only for the company's accounts, not the private ones.
+- **Ponto (Isabel Group): second choice for Business.** Aimed at businesses. Its site says the API is free to use in your own software, on top of a monthly price per linked account. Odoo's older documentation says €4 per account and approval again every 90 days; check both in Ponto before choosing.
 - **CODA files: for Business, without a go-between API.** Daily statement files made by the bank. Belfius charges €8 per account per month excluding VAT (less with a Business Pack); KBC's price wasn't found. The bank puts them in its business banking; fetching them from there automatically needs another service, so alone this doesn't remove the manual step. It also needs a new parser.
 - **Logging in to the bank's website by script: no.** It needs the bank login on the Mac mini, breaks easily, and each login needs approval anyway.
 
@@ -45,11 +51,12 @@ The owner must also approve the bank access again in the bank's app from time to
 
 ## Proposed order
 
-1. **Trial, before any change to pfm:** the owner makes an Enable Banking account and links one private KBC and one private Belfius account. A separate read-only script fetches the last weeks and compares them with the CSVs: same number of transactions, amounts, texts, balances and transaction numbers. Results stay on the owner's Mac.
-2. **If the trial is good:** a "Fetch transactions" button on Accounts for private accounts, with preview, and a warning before the approval expires.
-3. **Then:** a daily fetch that waits for confirmation, and Ponto for Business if its price is worth it.
+1. **Business trial through Billit, before any change to pfm:** the owner links the business account in Billit and creates an API key, kept in the Keychain. A separate read-only script compares some weeks with the CSVs: number of transactions, amounts, dates, texts and ids. Results stay on the owner's Mac.
+2. **Private trial, the same way:** the owner makes an Enable Banking account and links one private KBC and one private Belfius account. Also compare the balances.
+3. **If a trial is good:** a "Fetch transactions" button on Accounts for those accounts, with preview, and a warning before the approval expires.
+4. **Then:** a daily fetch that waits for confirmation.
 
-Step 2 is a risky change: own branch, independent review, and tests on made-up data.
+Step 3 is a risky change: own branch, independent review, and tests on made-up data.
 
 ## Not verified
 
@@ -61,5 +68,6 @@ Step 2 is a risky change: own branch, independent review, and tests on made-up d
 - Enable Banking: [terms](https://enablebanking.com/terms/), [FAQ](https://enablebanking.com/docs/faq/), [linking own accounts](https://enablebanking.com/docs/api/linked-accounts/), [Belgium](https://enablebanking.com/docs/markets/be/)
 - KBC: [PSD2 account information](https://developer.kbc.be/business-solution/psd2-account-information-services)
 - Belfius: [Account API](https://developer.belfius.be/devportal/en/apis/accounts/index.aspx), [its FAQ](https://developer.belfius.be/devportal/en/apis/accounts/FAQ.aspx), [CODA](https://www.belfius.be/professional/nl/zelf-bankieren/diensten/reporting-coda/index.aspx)
+- Billit: [CODA link](https://www.billit.eu/nl-be/helpartikelen/mijn-bedrijf/tabblad-bank/koppel-je-bankrekening-en-via-billbank-coda-gratis/), [direct link](https://www.billit.eu/nl-be/helpartikelen/mijn-bedrijf/tabblad-bank/koppel-je-bankrekening-en-via-billbank-digi-psd2-gratis/), [API definition](https://api.billit.be/swagger/docs/v1), [access for your own administration](https://docs.billit.be/docs/how-do-i-get-started-with-oauth), [a user's account of the API](https://perelweb.be/blog/agentic-accounting-billit/)
 - Ponto: [pricing](https://myponto.com/en/pricing/), [Odoo's Ponto page](https://www.odoo.com/documentation/16.0/applications/finance/accounting/bank/bank_synchronization/ponto.html)
 - GoCardless: [Actual Budget's note on the closure](https://actualbudget.org/docs/advanced/bank-sync/gocardless/)
