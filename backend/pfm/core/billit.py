@@ -184,5 +184,6 @@ def export_row(item: dict[str, Any]) -> dict[str, str]:
         "_value_date": day.isoformat(),
         "_amount_cents": str(cents),
         "_balance_cents": "",
+        "_link": text("ExternalProviderTC"),
         "_fingerprint": FINGERPRINT_PREFIX + str(item["BankAccountTransactionID"]),
     }

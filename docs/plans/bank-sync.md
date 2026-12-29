@@ -70,6 +70,7 @@ Step 3 is a risky change: own branch, independent review, and tests on made-up d
 - **Texts differ:** the counterparty name, `Note` and `Description` replace KBC's long description. pfm would show the same merchant for about three in four. About a third of the transactions that a rule decides today would no longer match, all because of a handful of rules that look at KBC's own wording. Those rules need a second version on the counterparty.
 - **Balances:** none per transaction; chain them from the last known balance.
 - **Belfius** (linked through PSD2 the next day): every transaction in pfm for the shared period was in Billit too, about nine weeks back. PSD2 also gives the value date, so it doesn't solve the missing booking date. Belfius often books after the value date, KBC on or before it.
+- **Two links on one account** (CODA and PSD2): Billit merges most transactions but kept some collective payments twice. pfm counts those once. PSD2 adds no fields; it is only faster than CODA.
 
 ## Not verified
 

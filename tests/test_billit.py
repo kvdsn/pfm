@@ -103,6 +103,21 @@ class FetchTests(unittest.TestCase):
         [preview] = self.stage([*FIRST_ITEMS, item(4, 8, -500)])["previews"]
         self.assertEqual(preview["new_count"], 1)
 
+    def test_a_payment_that_billit_has_through_two_links_counts_once(self):
+        self.import_csv(FIRST)
+        coda, psd2 = {"ExternalProviderTC": "Coda"}, {"ExternalProviderTC": "PSD2"}
+        old = [{**entry, **coda} for entry in FIRST_ITEMS]
+        # Known from the CSV, and doubled in Billit.
+        self.assertEqual(self.stage([*old, item(9, 8, -500, **psd2)])["previews"], [])
+        # New: first through one link only, then doubled, then a real second one.
+        self.assertEqual(self.fetch([*old, item(10, 11, -250, **psd2)])[0]["imported"], 1)
+        doubled = [*old, item(10, 11, -250, **psd2), item(11, 11, -250, **coda)]
+        self.assertEqual(self.stage(doubled)["previews"], [])
+        self.assertEqual(self.fetch([*doubled, item(12, 11, -250, **coda)])[0]["imported"], 1)
+        self.assertEqual(self.overview()["latest_balance"], "85.00")
+        both_new = [*doubled, item(12, 11, -250, **coda), item(13, 12, -100, **coda), item(14, 12, -100, **psd2)]
+        self.assertEqual(self.stage(both_new)["previews"][0]["new_count"], 1)
+
     def test_fetching_again_adds_nothing(self):
         self.import_csv(FIRST)
         items = [*FIRST_ITEMS, item(4, 11, -250)]

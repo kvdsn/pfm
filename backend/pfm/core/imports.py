@@ -340,27 +340,30 @@ def _exported_until(db: sqlite3.Connection, account_id: int) -> tuple[Optional[d
 
 
 def _mark_known_fetched(db: sqlite3.Connection, account_id: int, rows: list[dict[str, str]]) -> None:
-    """Mark the fetched rows that are already stored: under Billit's id, or as a row of an export, each export row
-    standing for one of them."""
+    """Mark the fetched rows that are already stored, under Billit's id or as the same payment.
+
+    An account linked to Billit in two ways (CODA and PSD2) can have a payment twice there, each under its own id. So
+    of equal payments there are as many as the link with the most has, and those not stored yet are new."""
     fetched_ids = set()
-    exported: Counter[tuple[str, int]] = Counter()
+    stored_count: Counter[tuple[str, int]] = Counter()
     for stored in db.execute(
-        f"SELECT fingerprint, value_date, source_amount_cents, {IS_FETCHED_SQL} AS fetched FROM transactions "
-        "WHERE account_id = ?",
-        (account_id,),
+        "SELECT fingerprint, value_date, source_amount_cents FROM transactions WHERE account_id = ?", (account_id,)
     ):
-        if stored["fetched"]:
-            fetched_ids.add(stored["fingerprint"])
-        else:
-            exported[_same_payment(stored["value_date"], stored["source_amount_cents"])] += 1
+        fetched_ids.add(stored["fingerprint"])
+        stored_count[_same_payment(stored["value_date"], stored["source_amount_cents"])] += 1
+
+    def payment(row: dict[str, str]) -> tuple[str, int]:
+        return _same_payment(row["_value_date"], int(row["_amount_cents"]))
+
+    per_link = Counter((payment(row), row["_link"]) for row in rows)
+    missing: dict[tuple[str, int], int] = {}
+    for (key, _), count in per_link.items():
+        missing[key] = max(missing.get(key, 0), count - stored_count[key])
     for row in rows:
-        payment = _same_payment(row["_value_date"], int(row["_amount_cents"]))
-        row["_known"] = ""
-        if row["_fingerprint"] in fetched_ids:
-            row["_known"] = "1"
-        elif exported[payment] > 0:
-            exported[payment] -= 1
-            row["_known"] = "1"
+        row["_known"] = "1"
+        if row["_fingerprint"] not in fetched_ids and missing[payment(row)] > 0:
+            missing[payment(row)] -= 1
+            row["_known"] = ""
 
 
 def _chain_fetched_balances(db: sqlite3.Connection, account_id: int) -> None:
@@ -584,7 +587,7 @@ def stage_fetched(
         staging[token] = {
             "parsed": ParsedExport(account["iban"], account["bank"], account["kind"], new, []),
             "iban": account["iban"], "rows": new, "filename": filename, "contents": None, "created_at": now,
-            "fetched": True,
+            "fetched": rows,  # all of them, also the known ones: counting equal payments needs both
         }
         previews.append({
             "token": token,
@@ -707,7 +710,7 @@ def commit_import(
             fill_chained_balances(db, staged["rows"], account, known)
         if fetched:
             # Check again against what is stored now: an export may have been imported since the preview.
-            _mark_known_fetched(db, account_id, staged["rows"])
+            _mark_known_fetched(db, account_id, staged["fetched"])
         waiting = {} if fetched else _fetched_transactions(db, account_id)
         for row, pending in zip(staged["rows"], pending_fingerprints(staged["rows"])):
             fingerprint = row["_fingerprint"] if fetched else transaction_fingerprint(row)
