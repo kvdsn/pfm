@@ -1,0 +1,65 @@
+# Automatic bank import (KBC and Belfius)
+
+Research of 29 Dec 2026. Nothing is built. The owner decides on the route first.
+
+## Answer
+
+Yes for bank accounts, no for KBC credit cards, and not on one free route for everything.
+
+| Part | Automatic? | How |
+|---|---|---|
+| Private KBC and Belfius accounts | Yes, free | Enable Banking, restricted mode |
+| Business accounts | Yes, paid | Ponto, or CODA files |
+| Kids accounts | Unclear | Enable Banking only allows accounts of its own user; ask them if the accounts are in a child's name |
+| KBC credit cards | No | KBC doesn't offer them through its bank API; keep the CSV |
+| Belfius credit cards | Unknown | Belfius's documentation only speaks of payment accounts; assume the PDF stays |
+
+The owner must also approve the bank access again in the bank's app from time to time: 180 days at most banks, perhaps 90 at KBC. No route avoids that, except CODA.
+
+## Routes
+
+- **Directly with the banks: no.** KBC and Belfius open their APIs only to licensed payment companies.
+- **Enable Banking (licensed go-between): best for private accounts.**
+  - Free in "restricted mode", where the owner links their own accounts. Covers both banks.
+  - The terms (9 Jan 2026) allow only "evaluation purposes or … the personal use of private individuals", and give no right to access "account information belonging to businesses". Business users may link accounts for evaluation only, until told otherwise. So don't build Business on it.
+  - They can end access at any time, so file import must keep working.
+- **GoCardless (formerly Nordigen): no.** Closed to new customers since July 2025.
+- **Ponto (Isabel Group): for Business.** Aimed at businesses. Its site says the API is free to use in your own software, on top of a monthly price per linked account. Odoo's older documentation says €4 per account and approval again every 90 days; check both in Ponto before choosing.
+- **CODA files: for Business, without a go-between API.** Daily statement files made by the bank. Belfius charges €8 per account per month excluding VAT (less with a Business Pack); KBC's price wasn't found. The bank puts them in its business banking; fetching them from there automatically needs another service, so alone this doesn't remove the manual step. It also needs a new parser.
+- **Logging in to the bank's website by script: no.** It needs the bank login on the Mac mini, breaks easily, and each login needs approval anyway.
+
+## What it would mean for pfm
+
+- **Privacy rule:** pfm is local-only today. The go-between sees the transactions of the linked accounts. This needs an explicit exception in AGENTS.md, as for the health index.
+- **Secrets:** the go-between's private key and session belong in the Mac mini's Keychain or a file readable only by the owner. Never in the repo, the database or its backups.
+- **Read-only:** ask for account information only, never for payments.
+- **Duplicates, the hard part:** a duplicate is recognized today by a fingerprint of the whole CSV row. The same transaction from an API has other fields, so it would come in twice. Needed:
+  - a start date per account, after its last file import;
+  - matching on account, date and amount, counting equal ones, in both directions, so that a later CSV doesn't double what was fetched;
+  - the bank's own transaction number where it is reliable. Belfius says its `transaction_ref` isn't unique and has `transaction_seqnumber` for that; check what the go-between passes on.
+- **Texts:** rules and merchant names (`rules.py`, `describe.py`) read the CSV's wording. Compare the API's texts with the CSV's for the same weeks before building anything, or rules may stop matching.
+- **Balances:** a balance after each transaction isn't guaranteed. The existing Belfius chaining can fill it in from the final balance.
+- **Booked only:** skip pending transactions, because they can still change.
+- **Preview stays:** fetched transactions go through the same staging and the owner confirms them, with the usual backup.
+- **Limits:** KBC documents 4 fetches a day and at most 90 days back. One fetch a day is enough, and after a longer gap a CSV fills the hole.
+
+## Proposed order
+
+1. **Trial, before any change to pfm:** the owner makes an Enable Banking account and links one private KBC and one private Belfius account. A separate read-only script fetches the last weeks and compares them with the CSVs: same number of transactions, amounts, texts, balances and transaction numbers. Results stay on the owner's Mac.
+2. **If the trial is good:** a "Fetch transactions" button on Accounts for private accounts, with preview, and a warning before the approval expires.
+3. **Then:** a daily fetch that waits for confirmation, and Ponto for Business if its price is worth it.
+
+Step 2 is a risky change: own branch, independent review, and tests on made-up data.
+
+## Not verified
+
+- Whether the go-between returns every account the owner has, how long KBC's approval really lasts there, and the texts and balances it returns. Only the trial shows this.
+- Ponto's current price and whether it accepts private accounts.
+
+## Sources
+
+- Enable Banking: [terms](https://enablebanking.com/terms/), [FAQ](https://enablebanking.com/docs/faq/), [linking own accounts](https://enablebanking.com/docs/api/linked-accounts/), [Belgium](https://enablebanking.com/docs/markets/be/)
+- KBC: [PSD2 account information](https://developer.kbc.be/business-solution/psd2-account-information-services)
+- Belfius: [Account API](https://developer.belfius.be/devportal/en/apis/accounts/index.aspx), [its FAQ](https://developer.belfius.be/devportal/en/apis/accounts/FAQ.aspx), [CODA](https://www.belfius.be/professional/nl/zelf-bankieren/diensten/reporting-coda/index.aspx)
+- Ponto: [pricing](https://myponto.com/en/pricing/), [Odoo's Ponto page](https://www.odoo.com/documentation/16.0/applications/finance/accounting/bank/bank_synchronization/ponto.html)
+- GoCardless: [Actual Budget's note on the closure](https://actualbudget.org/docs/advanced/bank-sync/gocardless/)
