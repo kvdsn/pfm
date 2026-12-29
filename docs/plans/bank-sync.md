@@ -1,6 +1,6 @@
 # Automatic bank import (KBC and Belfius)
 
-Research of 29 Dec 2026. The owner chose the business trial through Billit first (29 Dec 2026). The trial succeeded the same night (see "Result of the Billit trial"); pfm itself is unchanged.
+Research of 29 Dec 2026. The owner chose the business trial through Billit first (29 Dec 2026). The trial succeeded the same day (see "Result of the Billit trial"); pfm itself is unchanged.
 
 ## Answer
 
@@ -62,7 +62,7 @@ Step 3 is a risky change: own branch, independent review, and tests on made-up d
 
 ## Result of the Billit trial
 
-30 Dec 2026, one KBC business account linked through CODA, against almost a year of transactions already in pfm (read-only, counts only):
+29 Dec 2026, one KBC business account linked through CODA, against almost a year of transactions already in pfm (read-only, counts only):
 
 - **Complete:** every transaction was on both sides, none extra, with the same amount and value date. The counterparty's IBAN was the same wherever the CSV had one, and Billit also had it for some without.
 - **Ids:** always present and never used twice.
