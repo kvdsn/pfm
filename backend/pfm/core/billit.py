@@ -1,9 +1,9 @@
 """Bank transactions fetched from Billit, the owner's invoicing service, which gets them from the bank.
 
-This can only look: GET requests to one address, three paths. It runs only when the owner clicks "Fetch transactions".
+This can only look: GET requests to one address, two paths. It runs only when the owner clicks "Fetch transactions".
 The API key stays in the macOS Keychain; PFM_BILLIT_KEYCHAIN names its entry as "service" or "service/account", and
-without it the feature is off. A fetched transaction lacks the bank's booking date and balance, and its texts are
-shorter than the export's: `imports.py` lets a later CSV take its place.
+without it the feature is off. A fetched transaction lacks the bank's booking date and balance, and
+`billit_texts.py` rewrites its texts to the export's wording. `imports.py` lets a later CSV take its place.
 """
 
 import json
@@ -16,6 +16,8 @@ import urllib.request
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Optional
+
+from .billit_texts import bank_texts
 
 API = "https://api.billit.be"
 PATHS = ("/v1/account/accountInformation", "/v1/financialTransactions")
@@ -76,9 +78,17 @@ def client(key: str, party: Optional[int] = None) -> Get:
         headers = {"ApiKey": key, "Accept": "application/json", "User-Agent": "bank-import"}
         if party is not None:
             headers["PartyID"] = str(party)
-        try:
+        def answer() -> Any:
             with opener.open(urllib.request.Request(url, headers=headers), timeout=30) as response:
                 return json.loads(response.read(), parse_float=Decimal)
+
+        try:
+            try:
+                return answer()
+            except urllib.error.HTTPError:
+                raise
+            except OSError:  # Billit drops a connection now and then; an answer, also a refusal, is never asked again.
+                return answer()
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
                 message = "Billit didn't accept the API key. Check the key at Billit before you try again."
@@ -169,6 +179,10 @@ def export_row(item: dict[str, Any]) -> dict[str, str]:
     def text(field: str) -> str:
         return " ".join(str(item.get(field) or "").split())
 
+    party = iban(item.get("IBANCounterParty"))
+    description, memo = bank_texts(
+        text("Note"), text("Description"), text("NameCounterParty"), party, text("ExternalProviderTC"), cents, day
+    )
     return {
         "Rekeningnummer": iban(item.get("IBAN")),
         "Munt": "EUR",
@@ -176,9 +190,10 @@ def export_row(item: dict[str, Any]) -> dict[str, str]:
         "Valuta": day.strftime("%d/%m/%Y"),
         "Bedrag": f"{cents / 100:.2f}".replace(".", ","),
         "Naam tegenpartij": text("NameCounterParty"),
-        "rekeningnummer tegenpartij": iban(item.get("IBANCounterParty")),
-        "Omschrijving": text("Note"),
-        "Vrije mededeling": text("Description"),
+        "rekeningnummer tegenpartij": party,
+        "Omschrijving": description,
+        "Vrije mededeling": memo,
+        "Billit text": " / ".join(filter(None, (text("Note"), text("Description")))),
         "Billit ID": str(item["BankAccountTransactionID"]),
         "_booking_date": day.isoformat(),
         "_value_date": day.isoformat(),

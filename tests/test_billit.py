@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -13,6 +14,8 @@ from fastapi.testclient import TestClient
 from backend.pfm import core
 from backend.pfm.core import billit
 from backend.pfm.core.database import connect
+from backend.pfm.core.describe import summarize
+from backend.pfm.core.statements import _link_settlement
 from backend.pfm.server import create_app
 
 IBAN = "BE00000000000001"
@@ -293,6 +296,57 @@ class FetchTests(unittest.TestCase):
         self.fetch([*known, item(3, 8, -1000, NameCounterParty="Other"), item(4, 6, -200)])
         self.assertEqual(self.overview()["latest_balance"], "78.00")
         self.assertEqual(self.balances(8, 9), ["78.00", "78.00"])
+
+    def test_texts_read_like_the_banks_exports(self):
+        def row(note, name="", amount=-500, link="BillitPSD2", details="", number=""):
+            fields = {"Note": note, "NameCounterParty": name, "Description": details, "IBANCounterParty": number}
+            made = billit.export_row(item(1, 8, amount, ExternalProviderTC=link, **fields))
+            texts = made["Naam tegenpartij"], made["Omschrijving"], made["Vrije mededeling"]
+            return summarize(*texts, "KBC")[0], made["Vrije mededeling"], made["Omschrijving"]
+
+        card = "TEST CAFE BE9000 GENT Payment with Kate Wallet via Debit Mastercard 07-05-2026 at 11.55 time 5000 00XX XXXX 0000"
+        self.assertEqual(row(card)[0], "Test Cafe")
+        cash = "Cash withdrawal via Bancontact CASH Teststraat Gent 07-05-2026 at 11.55 time 5000 00XX XXXX 0000 KBC Debit Card"
+        self.assertEqual(row(cash)[0], "Cash withdrawal")
+        sent = "A TESTER Sending money instantly BE00 0000 0000 0000 BIC: TESTBEBBXXX Pocket money 09.03 KBC Mobile"
+        self.assertEqual(row(sent, "A TESTER")[:2], ("A Tester", "Pocket money"))
+        standing = "A TESTER Standing order BE00 0000 0000 0000 BIC: TESTBEB2 SAVING"
+        self.assertEqual(row(standing, "A TESTER")[1], "SAVING")
+        self.assertIn("OVERSCHRIJVING VAN", row(sent, "A TESTER", 500)[2])
+        coda = row("RC", "A TESTER", link="Coda", details="A TESTER 9000 GENT", number="BE00000000000000")
+        self.assertEqual(coda[1], "RC")
+        self.assertIn("BE00 0000 0000 0000", coda[2])
+        shop = "5000000000000000" + "5" + "000000000001" + "070526" + "1155" + "0" + "TEST SHOPGENT " + "0" * 30 + "EUR000"
+        self.assertEqual(row(shop, link="Coda")[0], "Test Shopgent")
+        belfius = "Rent, INSTANT STORTING VAN BE00 0000 0000 0000 A TESTER Rent REF. : 000 VAL. 08-05"
+        self.assertEqual(row(belfius, "A TESTER")[1], "Rent")
+        self.assertEqual(row("Something new")[2], "Something new")
+
+    def test_a_fetched_settlement_is_replaced_by_its_card_statement(self):
+        self.import_csv(FIRST)
+        for number, note in enumerate(("KBC Credit Card Settlement 12 5000 00XX XXXX 4321", "5000000000004321 12")):
+            with self.subTest(note):
+                self.fetch([*FIRST_ITEMS, item(20 + number, 11 + number, -3000 - number, Note=note, Description="",
+                                               NameCounterParty="", IBANCounterParty="")])
+                with connect(self.database) as db:
+                    account = db.execute(
+                        "INSERT INTO accounts(iban, bank, account_type, kind, created_at) VALUES (?, 'KBC', 'business', 'card', '')",
+                        (f"KBC-CARD-{number}-4321",)).lastrowid
+                    statement = db.execute(
+                        "INSERT INTO card_statements(account_id, statement_key, debit_date) VALUES (?, 'x', ?)",
+                        (account, f"2026-05-{11 + number}")).lastrowid
+                    row = db.execute("SELECT * FROM transactions WHERE fingerprint = ?", (f"billit:{20 + number}",)).fetchone()
+                    linked = _link_settlement(db, {"id": statement, "account_type": "business", "bank": "KBC",
+                                              "card": "4321", "debit_date": f"2026-05-{11 + number}"}, row["amount_cents"])
+                self.assertTrue(linked)
+
+    def test_a_dropped_connection_is_tried_once_more_but_a_refusal_is_not(self):
+        address = billit.API + billit.PATHS[0]
+        for error, calls in ((TimeoutError(), 2), (urllib.error.HTTPError(address, 401, "", {}, None), 1)):
+            with patch("urllib.request.OpenerDirector.open", side_effect=error) as opened:
+                with self.assertRaises(billit.BillitError):
+                    billit.client("key")(address)
+                self.assertEqual(opened.call_count, calls)
 
     def test_undo_removes_the_fetched_ones_only(self):
         self.import_csv(FIRST)
