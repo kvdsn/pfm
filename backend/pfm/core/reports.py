@@ -67,14 +67,17 @@ class _AccountBalances:
 # it follows the file exactly, imports interleave by date, and a day shared by two imports goes to the later one.
 # Use CHAIN_ROWS_SQL as the table and CHAIN_ORDER_SQL as the ORDER BY (reversed: the newest row is last).
 CHAIN_ROWS_SQL = """(
-    SELECT t.*, t.fingerprint LIKE 'billit:%' AS fetched, MAX(t.balance_date) OVER (
+    SELECT t.*, CASE WHEN t.fingerprint LIKE 'billit:%' THEN t.balance_date ELSE MAX(t.balance_date) OVER (
         PARTITION BY t.account_id, t.import_id ORDER BY t.row_number DESC ROWS UNBOUNDED PRECEDING
-    ) AS m
+    ) END AS m,
+    CASE WHEN t.fingerprint LIKE 'billit:%'
+        THEN t.value_date || printf('%020d', CAST(substr(t.fingerprint, 8) AS INTEGER)) ELSE '' END AS fetched_order
     FROM transactions t WHERE t.deleted_at IS NULL AND t.balance_cents IS NOT NULL
 )"""
-# On the same day, fetched transactions (see billit.py) come after an export's: imports.py dates them that way.
-CHAIN_ORDER_SQL = "m, fetched, import_id, row_number DESC"
-CHAIN_ORDER_NEWEST_FIRST_SQL = "m DESC, fetched DESC, import_id DESC, row_number ASC"
+# On the same day, fetched transactions (see billit.py) come after an export's: imports.py dates them that way,
+# and gives them balances in the order of their value date and id, whichever fetch brought them.
+CHAIN_ORDER_SQL = "m, fetched_order, import_id, row_number DESC"
+CHAIN_ORDER_NEWEST_FIRST_SQL = "m DESC, fetched_order DESC, import_id DESC, row_number ASC"
 
 
 def _account_balances(db: sqlite3.Connection, account_type: str) -> list[_AccountBalances]:

@@ -122,6 +122,18 @@ class FetchTests(unittest.TestCase):
         both_new = [*doubled, item(12, 11, -250, **coda), item(13, 12, -100, **coda), item(14, 12, -100, **psd2)]
         self.assertEqual(self.stage(both_new)["previews"][0]["new_count"], 1)
 
+    def test_two_links_with_equal_payments_to_different_payees_keep_both(self):
+        self.import_csv(FIRST)
+        coda = item(4, 11, -500, ExternalProviderTC="Coda", IBANCounterParty="ALPHA1", NameCounterParty="Alpha")
+        psd2 = item(5, 11, -500, ExternalProviderTC="PSD2", IBANCounterParty="BETA1", NameCounterParty="Beta")
+        self.assertEqual(self.fetch([*FIRST_ITEMS, coda, psd2])[0]["imported"], 2)
+        later = item(6, 11, -500, ExternalProviderTC="Coda", IBANCounterParty="BETA1", NameCounterParty="Beta")
+        self.assertEqual(self.stage([*FIRST_ITEMS, coda, psd2, later])["previews"], [])
+        # A collective payment: one link names the account itself as the other side.
+        whole = item(7, 12, -900, ExternalProviderTC="Coda", IBANCounterParty="ALPHA1", NameCounterParty="Alpha")
+        double = item(8, 12, -900, ExternalProviderTC="PSD2", IBANCounterParty=IBAN, NameCounterParty="Me")
+        self.assertEqual(self.stage([*FIRST_ITEMS, coda, psd2, whole, double])["previews"][0]["new_count"], 1)
+
     def test_fetching_again_adds_nothing(self):
         self.import_csv(FIRST)
         items = [*FIRST_ITEMS, item(4, 11, -250)]
@@ -273,6 +285,14 @@ class FetchTests(unittest.TestCase):
         self.assertEqual((result["imported"], result["taken_over"]), (1, 1))
         self.assertEqual(self.overview()["latest_balance"], "106.50")
         self.assertEqual(self.overview()["balance_check"]["gaps"], [])
+
+    def test_a_second_fetch_can_bring_an_earlier_value_date(self):
+        self.import_csv(csv_file((8, 8, -500, 9000, "COFFEE"), (7, 3, -500, 9500, "SLOW")))
+        known = [item(1, 3, -500), item(2, 8, -500)]
+        self.fetch([*known, item(3, 8, -1000, NameCounterParty="Other")])
+        self.fetch([*known, item(3, 8, -1000, NameCounterParty="Other"), item(4, 6, -200)])
+        self.assertEqual(self.overview()["latest_balance"], "78.00")
+        self.assertEqual(self.balances(8, 9), ["78.00", "78.00"])
 
     def test_undo_removes_the_fetched_ones_only(self):
         self.import_csv(FIRST)

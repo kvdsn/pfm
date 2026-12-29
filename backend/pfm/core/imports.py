@@ -373,11 +373,39 @@ def _exported_until(db: sqlite3.Connection, account_id: int) -> tuple[Optional[d
     return date.fromisoformat(found["last"]), min(timedelta(days=max(0, round(found["lag"] or 0))), FETCH_OVERLAP)
 
 
+def _merge_links(links: list[list[dict[str, str]]]) -> list[dict[str, str]]:
+    """The equal payments that several bank links hold together, each once."""
+    def clearly_different(a: dict[str, str], b: dict[str, str]) -> bool:
+        # A collective payment is seen double with the account itself as the other side in one link.
+        own = a["Rekeningnummer"]
+        return all(one and other and one != other and own not in (one, other) for one, other in zip(_party(a), _party(b)))
+
+    complete, *others = sorted(links, key=len, reverse=True)
+    complete = list(complete)
+    for link in others:
+        pool = list(complete)
+        rest = []
+        for row in link:
+            same = next((one for one in pool if any(x and x == y for x, y in zip(_party(one), _party(row)))), None)
+            if same is None:
+                rest.append(row)
+            else:
+                pool.remove(same)
+        for row in rest:
+            same = next((one for one in pool if not clearly_different(one, row)), None)
+            if same is None:
+                complete.append(row)
+            else:
+                pool.remove(same)
+    return complete
+
+
 def _mark_known_fetched(db: sqlite3.Connection, account_id: int, rows: list[dict[str, str]]) -> None:
     """Mark the fetched rows that are already stored, under Billit's id or as the same payment.
 
     An account linked to Billit in two ways (CODA and PSD2) can have a payment twice there, each under its own id. So
-    of equal payments there are as many as the link with the most has, and those not stored yet are new."""
+    of equal payments there are as many as the link with the most has, plus those another link clearly has for someone
+    else, and those not stored yet are new."""
     stored: dict[tuple[str, int], list[sqlite3.Row]] = {}
     for row in db.execute(
         "SELECT fingerprint, value_date, source_amount_cents, counterparty_iban, merchant FROM transactions "
@@ -393,7 +421,7 @@ def _mark_known_fetched(db: sqlite3.Connection, account_id: int, rows: list[dict
         links.setdefault(row["_link"], []).append(row)
     for payment, links in equal.items():
         there = stored.get(payment, [])
-        complete = max(links.values(), key=len)
+        complete = _merge_links(list(links.values()))
         here = [row for row in complete if row["_fingerprint"] not in fetched_ids]
         same_ids = {row["_fingerprint"] for row in complete}
         paired = {i for i, _ in _pair_equal_payments(here, [row for row in there if row["fingerprint"] not in same_ids])}
