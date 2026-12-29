@@ -72,9 +72,9 @@ CHAIN_ROWS_SQL = """(
     ) AS m
     FROM transactions t WHERE t.deleted_at IS NULL AND t.balance_cents IS NOT NULL
 )"""
-# Fetched transactions (see billit.py) continue from the last export: an export takes over those it holds.
-CHAIN_ORDER_SQL = "fetched, m, import_id, row_number DESC"
-CHAIN_ORDER_NEWEST_FIRST_SQL = "fetched DESC, m DESC, import_id DESC, row_number ASC"
+# On the same day, fetched transactions (see billit.py) come after an export's: imports.py dates them that way.
+CHAIN_ORDER_SQL = "m, fetched, import_id, row_number DESC"
+CHAIN_ORDER_NEWEST_FIRST_SQL = "m DESC, fetched DESC, import_id DESC, row_number ASC"
 
 
 def _account_balances(db: sqlite3.Connection, account_type: str) -> list[_AccountBalances]:

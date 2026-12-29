@@ -7,7 +7,7 @@ import uuid
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from .database import (
     ACCOUNT_TYPES,
@@ -21,7 +21,7 @@ from .database import (
 )
 from . import billit
 from .parsing import ParsedExport, parse_export, pending_fingerprints, transaction_fingerprint
-from .reports import CHAIN_ORDER_NEWEST_FIRST_SQL, CHAIN_ROWS_SQL
+from .reports import CHAIN_ORDER_NEWEST_FIRST_SQL, CHAIN_ORDER_SQL, CHAIN_ROWS_SQL
 from .rules import account_rules, classify, matching_rule, rule_values
 from .source_files import move_account_folder, save_source_file
 from .statements import refresh_card_settlements, remove_empty_statements, store_statements
@@ -250,6 +250,24 @@ def _is_known(fingerprint: str, pending: Optional[str], known: Any) -> bool:
     return fingerprint in known or (pending is not None and pending in known)
 
 
+def _fetched_between(db: sqlite3.Connection, account_id: int, since: str, rows: list[dict[str, str]]) -> int:
+    """The sum of the fetched transactions between the export row of `since` and these rows, without those that are
+    in these rows too."""
+    repeated = Counter(_same_payment(_row_value_date(row), int(row["_amount_cents"])) for row in rows)
+    total = 0
+    for stored in db.execute(
+        f"SELECT value_date, source_amount_cents FROM transactions WHERE account_id = ? AND {IS_FETCHED_SQL} "
+        "AND booking_date >= ? AND booking_date < ? ORDER BY value_date, id",
+        (account_id, since, min(row["_booking_date"] for row in rows)),
+    ):
+        payment = _same_payment(stored["value_date"], stored["source_amount_cents"])
+        if repeated[payment] > 0:
+            repeated[payment] -= 1
+        else:
+            total += int(stored["source_amount_cents"])
+    return total
+
+
 def fill_chained_balances(
     db: sqlite3.Connection, rows: list[dict[str, str]], account: Any, known: dict[str, Optional[int]]
 ) -> None:
@@ -283,7 +301,7 @@ def fill_chained_balances(
         return
     before = db.execute(
         f"""
-        SELECT balance_cents FROM transactions
+        SELECT booking_date, balance_cents FROM transactions
         WHERE account_id = ? AND deleted_at IS NULL
           AND balance_cents IS NOT NULL AND booking_date < ? AND NOT {IS_FETCHED_SQL}
         ORDER BY booking_date DESC, import_id DESC, row_number ASC
@@ -292,6 +310,8 @@ def fill_chained_balances(
         (int(account["id"]), min(row["_booking_date"] for row in rows)),
     ).fetchone()
     running = None if before is None else int(before["balance_cents"])
+    if running is not None:
+        running += _fetched_between(db, int(account["id"]), before["booking_date"], rows)
     for row, pending in oldest_first:
         fingerprint = transaction_fingerprint(row)
         stored = known.get(fingerprint) if fingerprint in known else known.get(pending) if pending else None
@@ -312,15 +332,29 @@ def _row_value_date(row: dict[str, str]) -> str:
     return row.get("_value_date") or datetime.strptime(row["Valuta"], "%d/%m/%Y").date().isoformat()
 
 
-def _last_exported(db: sqlite3.Connection, account_id: int) -> Optional[sqlite3.Row]:
-    """The newest row that came from an export: fetched balances continue from it."""
-    return db.execute(
-        f"""
-        SELECT booking_date, balance_cents FROM {CHAIN_ROWS_SQL}
-        WHERE account_id = ? AND NOT fetched ORDER BY {CHAIN_ORDER_NEWEST_FIRST_SQL} LIMIT 1
-        """,
-        (account_id,),
-    ).fetchone()
+def _party(row: Any) -> tuple[str, str]:
+    """The other side of a payment, from an export's or a fetched row, or a stored transaction."""
+    if isinstance(row, sqlite3.Row):
+        return row["counterparty_iban"], row["merchant"].casefold()
+    number = row.get("rekeningnummer tegenpartij", "").replace(" ", "").upper()
+    return number, row.get("Naam tegenpartij", "").casefold()
+
+
+def _pair_equal_payments(left: Sequence[Any], right: Sequence[Any]) -> list[tuple[int, int]]:
+    """Pair payments of the same date and amount, as indexes: the same counterparty first, the rest in order.
+
+    A different counterparty never rules a pair out: banks and Billit write some account numbers differently."""
+    pairs: list[tuple[int, int]] = []
+    open_left, open_right = list(range(len(left))), list(range(len(right)))
+    for part in (0, 1):  # the account number, then the name
+        for i in list(open_left):
+            party = _party(left[i])[part]
+            j = next((j for j in open_right if party and _party(right[j])[part] == party), None)
+            if j is not None:
+                pairs.append((i, j))
+                open_left.remove(i)
+                open_right.remove(j)
+    return pairs + list(zip(open_left, open_right))
 
 
 def _exported_until(db: sqlite3.Connection, account_id: int) -> tuple[Optional[date], timedelta]:
@@ -344,48 +378,92 @@ def _mark_known_fetched(db: sqlite3.Connection, account_id: int, rows: list[dict
 
     An account linked to Billit in two ways (CODA and PSD2) can have a payment twice there, each under its own id. So
     of equal payments there are as many as the link with the most has, and those not stored yet are new."""
-    fetched_ids = set()
-    stored_count: Counter[tuple[str, int]] = Counter()
-    for stored in db.execute(
-        "SELECT fingerprint, value_date, source_amount_cents FROM transactions WHERE account_id = ?", (account_id,)
+    stored: dict[tuple[str, int], list[sqlite3.Row]] = {}
+    for row in db.execute(
+        "SELECT fingerprint, value_date, source_amount_cents, counterparty_iban, merchant FROM transactions "
+        "WHERE account_id = ? ORDER BY id",
+        (account_id,),
     ):
-        fetched_ids.add(stored["fingerprint"])
-        stored_count[_same_payment(stored["value_date"], stored["source_amount_cents"])] += 1
-
-    def payment(row: dict[str, str]) -> tuple[str, int]:
-        return _same_payment(row["_value_date"], int(row["_amount_cents"]))
-
-    per_link = Counter((payment(row), row["_link"]) for row in rows)
-    missing: dict[tuple[str, int], int] = {}
-    for (key, _), count in per_link.items():
-        missing[key] = max(missing.get(key, 0), count - stored_count[key])
+        stored.setdefault(_same_payment(row["value_date"], row["source_amount_cents"]), []).append(row)
+    fetched_ids = {row["fingerprint"] for rows_ in stored.values() for row in rows_}
+    equal: dict[tuple[str, int], dict[str, list[dict[str, str]]]] = {}
     for row in rows:
         row["_known"] = "1"
-        if row["_fingerprint"] not in fetched_ids and missing[payment(row)] > 0:
-            missing[payment(row)] -= 1
-            row["_known"] = ""
+        links = equal.setdefault(_same_payment(row["_value_date"], int(row["_amount_cents"])), {})
+        links.setdefault(row["_link"], []).append(row)
+    for payment, links in equal.items():
+        there = stored.get(payment, [])
+        complete = max(links.values(), key=len)
+        here = [row for row in complete if row["_fingerprint"] not in fetched_ids]
+        same_ids = {row["_fingerprint"] for row in complete}
+        paired = {i for i, _ in _pair_equal_payments(here, [row for row in there if row["fingerprint"] not in same_ids])}
+        for i, row in enumerate(here):
+            if i not in paired:
+                row["_known"] = ""
 
 
 def _chain_fetched_balances(db: sqlite3.Connection, account_id: int) -> None:
-    """Give the account's fetched transactions a balance: the last export's balance plus every amount since."""
-    last = _last_exported(db, account_id)
-    until, _ = _exported_until(db, account_id)
-    # Newer export rows without a balance leave nothing to continue from.
-    running = None if last is None or last["booking_date"] < until.isoformat() else int(last["balance_cents"])
-    for row in db.execute(
+    """Give the account's fetched transactions their place between its exports, a booking date and a balance.
+
+    An export's opening balance already includes what was fetched for a gap before it, so those go into that gap: the
+    ones that add up to it, or else the ones dated in it. The others were booked after the last export."""
+    exported = db.execute(
         f"""
-        SELECT id, source_amount_cents FROM (
-            SELECT *, MAX(balance_date) OVER (
-                PARTITION BY import_id ORDER BY row_number DESC ROWS UNBOUNDED PRECEDING
-            ) AS m
-            FROM transactions WHERE account_id = ? AND {IS_FETCHED_SQL}
-        ) ORDER BY m, import_id, row_number DESC
+        SELECT m, balance_cents, source_amount_cents FROM {CHAIN_ROWS_SQL}
+        WHERE account_id = ? AND NOT {IS_FETCHED_SQL} ORDER BY {CHAIN_ORDER_SQL}
         """,
         (account_id,),
-    ).fetchall():
-        if running is not None:
-            running += int(row["source_amount_cents"])
-        db.execute("UPDATE transactions SET balance_cents = ? WHERE id = ?", (running, row["id"]))
+    ).fetchall()
+    waiting = db.execute(
+        f"""
+        SELECT id, value_date, source_amount_cents FROM transactions WHERE account_id = ? AND {IS_FETCHED_SQL}
+        ORDER BY value_date, CAST(substr(fingerprint, {len(billit.FINGERPRINT_PREFIX) + 1}) AS INTEGER)
+        """,
+        (account_id,),
+    ).fetchall()
+    if not waiting:
+        return
+
+    def place(rows: list[sqlite3.Row], running: Optional[int], first: str, last: Optional[str]) -> None:
+        for row in rows:
+            if running is not None:
+                running += int(row["source_amount_cents"])
+            day = max(row["value_date"], first)
+            day = min(day, last) if last else day
+            db.execute(
+                "UPDATE transactions SET booking_date = ?, balance_date = ?, balance_cents = ? WHERE id = ?",
+                (day, day, running, row["id"]),
+            )
+
+    for before, after in zip(exported, exported[1:]):
+        gap = after["balance_cents"] - after["source_amount_cents"] - before["balance_cents"]
+        if not gap or not waiting:
+            continue
+        # A value date can be some days off the booking date, so first the run of transactions that adds up exactly.
+        reach = (date.fromisoformat(after["m"]) + FETCH_OVERLAP).isoformat()
+        since = (date.fromisoformat(before["m"]) - FETCH_OVERLAP).isoformat()
+        near = [row for row in waiting if since <= row["value_date"] <= reach]
+        dated = [row for row in near if before["m"] <= row["value_date"] < after["m"]]
+        inside = dated
+        if sum(row["source_amount_cents"] for row in dated) != gap:
+            runs = [near[i:j] for i in range(len(near)) for j in range(i + 1, len(near) + 1)]
+            exact = [run for run in runs if sum(row["source_amount_cents"] for row in run) == gap]
+            inside = exact[0] if len(exact) == 1 else dated
+        # The day before the next export, unless both exports share a day.
+        latest = (date.fromisoformat(after["m"]) - timedelta(days=1)).isoformat()
+        place(inside, int(before["balance_cents"]), before["m"], max(before["m"], latest))
+        placed = {row["id"] for row in inside}
+        waiting = [row for row in waiting if row["id"] not in placed]
+
+    until, _ = _exported_until(db, account_id)
+    last_day = max(filter(None, (until.isoformat() if until else "", exported[-1]["m"] if exported else "")), default="")
+    # Newer export rows without a balance leave nothing to continue from.
+    unknown = not exported or db.execute(
+        f"SELECT 1 FROM transactions WHERE account_id = ? AND deleted_at IS NULL AND balance_cents IS NULL "
+        f"AND NOT {IS_FETCHED_SQL} AND booking_date >= ?",
+        (account_id, exported[-1]["m"]),
+    ).fetchone()
+    place(waiting, None if unknown else int(exported[-1]["balance_cents"]), last_day, None)
 
 
 def _import_records(db: sqlite3.Connection, where: str, params: tuple, limit: Optional[int] = None) -> list[dict[str, Any]]:
@@ -620,18 +698,29 @@ def _booking_span(rows: list[dict[str, str]]) -> tuple[str, str]:
     return min(dates), max(dates)
 
 
-def _fetched_transactions(db: sqlite3.Connection, account_id: int) -> dict[tuple[str, int], list[sqlite3.Row]]:
-    """The account's fetched transactions, oldest first, by what an export's row shares with them."""
+def _replaced_transactions(
+    db: sqlite3.Connection, account_id: int, rows: list[dict[str, str]], existing: set[str]
+) -> dict[int, sqlite3.Row]:
+    """For each of an export's new rows, by index, the fetched transaction that it replaces."""
     waiting: dict[tuple[str, int], list[sqlite3.Row]] = {}
     for stored in db.execute(
         f"""
-        SELECT id, value_date, source_amount_cents, category_id, category_source FROM transactions
+        SELECT id, value_date, source_amount_cents, category_source, counterparty_iban, merchant FROM transactions
         WHERE account_id = ? AND {IS_FETCHED_SQL} ORDER BY id
         """,
         (account_id,),
     ):
         waiting.setdefault(_same_payment(stored["value_date"], stored["source_amount_cents"]), []).append(stored)
-    return waiting
+    new: dict[tuple[str, int], list[int]] = {}
+    for index, (row, pending) in enumerate(zip(rows, pending_fingerprints(rows))):
+        payment = _same_payment(_row_value_date(row), int(row["_amount_cents"]))
+        if payment in waiting and not _is_known(transaction_fingerprint(row), pending, existing):
+            new.setdefault(payment, []).append(index)
+    return {
+        indexes[i]: waiting[payment][j]
+        for payment, indexes in new.items()
+        for i, j in _pair_equal_payments([rows[index] for index in indexes], waiting[payment])
+    }
 
 
 def _take_over(
@@ -711,8 +800,8 @@ def commit_import(
         if fetched:
             # Check again against what is stored now: an export may have been imported since the preview.
             _mark_known_fetched(db, account_id, staged["fetched"])
-        waiting = {} if fetched else _fetched_transactions(db, account_id)
-        for row, pending in zip(staged["rows"], pending_fingerprints(staged["rows"])):
+        replaces = {} if fetched else _replaced_transactions(db, account_id, staged["rows"], existing)
+        for index, (row, pending) in enumerate(zip(staged["rows"], pending_fingerprints(staged["rows"]))):
             fingerprint = row["_fingerprint"] if fetched else transaction_fingerprint(row)
             if row.get("_known") or _is_known(fingerprint, pending, existing):
                 duplicates += 1
@@ -724,9 +813,8 @@ def commit_import(
                 category_name, flow_type, source = match.category_name, match.flow_type, "rule"
             else:
                 category_name, flow_type, source = UNCATEGORIZED, default_flow_type(cents), "default"
-            same = waiting.get(_same_payment(_row_value_date(row), cents))
-            if same:
-                _take_over(db, same.pop(0), account_type, import_id, row, fingerprint, match)
+            if index in replaces:
+                _take_over(db, replaces[index], account_type, import_id, row, fingerprint, match)
                 taken_over += 1
                 continue
             try:

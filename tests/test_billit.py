@@ -85,6 +85,10 @@ class FetchTests(unittest.TestCase):
     def overview(self):
         return core.account_overview(self.database)[0]
 
+    def balances(self, *days):
+        history = core.balance_history(self.database, "business", "2026-05", None, today=date(2026, 5, 20))["points"]
+        return [point["balance"] for point in history if int(point["date"][-2:]) in days]
+
     def test_only_new_transactions_are_staged_and_their_balances_follow_the_export(self):
         self.import_csv(FIRST)
         items = [*FIRST_ITEMS, item(4, 11, -250), item(5, 12, 2000)]
@@ -193,6 +197,81 @@ class FetchTests(unittest.TestCase):
         self.assertNotIn("unconfirmed", self.import_csv(csv_file((9, 9, -100, 8900, "OTHER"))))
         self.assertEqual(self.overview()["latest_balance"], "86.50")
         self.assertEqual(self.import_csv(csv_file((10, 5, -250, 8650, "LATE")))["taken_over"], 1)
+        self.assertEqual(self.overview()["balance_check"]["gaps"], [])
+
+    def test_a_csv_that_starts_after_the_fetched_ones_already_includes_them(self):
+        self.import_csv(FIRST)
+        self.fetch([*FIRST_ITEMS, item(4, 11, -250), item(5, 12, 2000), item(6, 14, -100)])
+        self.assertEqual(self.overview()["latest_balance"], "106.50")
+        self.import_csv(csv_file((14, 14, -100, 10550, "D"), (13, 13, -100, 10650, "C")))
+        self.assertEqual(self.overview()["latest_balance"], "105.50")
+        self.assertEqual(self.overview()["balance_check"]["gaps"], [])
+        self.assertEqual(self.balances(8, 11, 12, 13, 14), ["90.00", "87.50", "107.50", "106.50", "105.50"])
+        self.fetch([*FIRST_ITEMS, item(4, 11, -250), item(5, 12, 2000), item(6, 14, -100), item(7, 15, 300)])
+        self.assertEqual(self.overview()["latest_balance"], "108.50")
+        # Without the second CSV everything fetched continues from the first again.
+        second = next(i for i in core.import_history(self.database, "business") if i["filename"] == "x.csv")
+        core.undo_import(self.database, second["id"])
+        self.assertEqual(self.overview()["latest_balance"], "110.50")
+
+    def test_a_gap_is_filled_by_what_adds_up_when_the_value_date_is_later(self):
+        self.import_csv(FIRST)
+        self.fetch([*FIRST_ITEMS, item(4, 11, -250), item(5, 14, 2000)])
+        # Booked on 12 May with value date 14 May, so before this CSV, which opens at 107.50.
+        self.import_csv(csv_file((13, 13, -100, 10650, "C")))
+        self.assertEqual(self.overview()["latest_balance"], "106.50")
+        self.assertEqual(self.balances(11, 12, 13), ["87.50", "107.50", "106.50"])
+
+    def test_continues_after_a_csv_that_ends_with_a_late_booked_row(self):
+        self.import_csv(csv_file((7, 7, -100, 8900, "LATE"), (8, 8, -500, 9000, "COFFEE")))
+        self.fetch([item(1, 7, -100), item(2, 8, -500), item(3, 11, -250)])
+        self.assertEqual(self.overview()["latest_balance"], "86.50")
+
+    def test_equal_payments_to_different_payees_stay_apart(self):
+        def two(first, second):
+            lines = csv_file((11, 11, -500, 8000, "ONE"), (11, 11, -500, 8500, "TWO")).decode().split("\n")
+            for number, name in ((1, first), (2, second)):
+                lines[number] = lines[number].replace(PEER, name * 3).replace("Shop Test", name)
+            return lines
+        alpha = item(4, 11, -500, IBANCounterParty="ALPHA" * 3, NameCounterParty="ALPHA")
+        beta = item(5, 11, -500, IBANCounterParty="BETA" * 3, NameCounterParty="BETA")
+        self.import_csv(FIRST)
+        # A CSV with only Beta: Alpha is the new one.
+        lines = two("BETA", "BETA")
+        only_beta = "\n".join([lines[0], lines[2], ""]).encode()
+        self.import_csv(only_beta)
+        self.fetch([*FIRST_ITEMS, alpha, beta])
+        names = lambda: sorted(row["merchant"] for row in self.rows() if row["booking_date"] == "2026-05-11")
+        self.assertEqual(names(), ["ALPHA", "BETA"])
+        for imported in core.import_history(self.database, "business")[:2]:
+            core.undo_import(self.database, imported["id"])
+        # Both fetched, a note on Alpha, and a CSV in the other order.
+        self.fetch([*FIRST_ITEMS, alpha, beta])
+        with connect(self.database) as db:
+            db.execute("UPDATE transactions SET note = 'mine' WHERE merchant = 'ALPHA'")
+        self.import_csv("\n".join(two("BETA", "ALPHA")).encode())
+        self.assertEqual(names(), ["ALPHA", "BETA"])
+        self.assertEqual([row["merchant"] for row in self.rows() if row["note"]], ["ALPHA"])
+
+    def test_a_belfius_csv_without_a_final_balance_chains_over_the_fetched_ones(self):
+        def belfius(*rows, saldo=""):
+            head = [f"Laatste saldo;{saldo}", "Datum/uur van het laatste saldo;08/05/2026 10:00:00",
+                    "Boekingsdatum tot en met;08/05/2026"] if saldo else []
+            columns = ("Rekening;Boekingsdatum;Rekeninguittrekselnummer;Transactienummer;Rekening tegenpartij;"
+                       "Naam tegenpartij bevat;Straat en nummer;Postcode en gemeente;Transactie;Valutadatum;Bedrag;"
+                       "Devies;BIC;Landcode;Mededelingen")
+            lines = [f"{IBAN};{booked:02d}/05/2026;;;{PEER};Shop Test;;;{text};{valued:02d}/05/2026;{amount};EUR;;;"
+                     for booked, valued, amount, text in rows]
+            return ("\n".join([*head, columns, *lines]) + "\n").encode()
+
+        self.import_csv(belfius((8, 8, "-5,00", "A"), (8, 4, "10,00", "B"), saldo="90,00 EUR"))
+        known = [item(1, 8, -500), item(2, 4, 1000)]
+        self.fetch([*known, item(3, 9, -250), item(4, 7, 2000)])
+        self.assertEqual(self.overview()["latest_balance"], "107.50")
+        # The one valued on the 7th was booked on the 12th: it is in this CSV, the one of the 9th came before it.
+        result = self.import_csv(belfius((12, 7, "20,00", "D"), (11, 11, "-1,00", "C")))
+        self.assertEqual((result["imported"], result["taken_over"]), (1, 1))
+        self.assertEqual(self.overview()["latest_balance"], "106.50")
         self.assertEqual(self.overview()["balance_check"]["gaps"], [])
 
     def test_undo_removes_the_fetched_ones_only(self):

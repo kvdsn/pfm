@@ -111,7 +111,8 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - **By booking date:** a day's closing balance is the opening balance plus everything booked up to that day, so month balances agree with the year table.
 - **Fetched transactions** have the fingerprint `billit:<id>` and value dates only.
   - **Same payment:** an export's row and a fetched transaction are the same when value date and amount match, counted one by one. An account linked to Billit through both CODA and PSD2 can have a payment there twice, so equal payments are counted per link (`_mark_known_fetched`). An export takes them over in place (`_take_over`: same id, note and manual category) and moves them to its own import.
-  - **Balances** are derived: `_chain_fetched_balances` continues from the last export after every commit and undo, and `CHAIN_ORDER_SQL` puts them after all export rows.
+  - **Balances** are derived: after every commit and undo, `_chain_fetched_balances` puts them in a gap between two exports or after the last one, and sets their booking date and balance from that. `CHAIN_ORDER_SQL` puts them after an export's rows of the same day.
+  - **Equal payments** are paired by counterparty first (`_pair_equal_payments`), but a different account number never rules a pair out.
 - **Card statements** replace the settlement that paid them (`replaced_by_statement_id`).
 - **Soft delete:** removed transactions get `deleted_at`. Statement totals still count them.
 - **Notes and follow-ups** never change a category or a total. Undo import hard-deletes them, hence its warning.
