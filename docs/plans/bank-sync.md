@@ -1,6 +1,6 @@
 # Automatic bank import (KBC and Belfius)
 
-Research of 29 Dec 2026. The owner chose the business trial through Billit first (29 Dec 2026). Only the trial's comparison script exists; pfm itself is unchanged.
+Research of 29 Dec 2026. The owner chose the business trial through Billit first (29 Dec 2026). The trial succeeded the same night (see "Result of the Billit trial"); pfm itself is unchanged.
 
 ## Answer
 
@@ -27,7 +27,7 @@ The owner must also approve the bank access again in the bank's app from time to
 - **Billit (invoicing service): best for Business, if the owner uses it.**
   - Billit already fetches bank transactions to match them with invoices. Two free links: CODA (once a day; for KBC switched on in KBC Touch, after a €0.10 check transfer) and a direct link (every 4 hours, up to 90 days back at the start, approval again every 90 days). A bank may charge for CODA itself: Belfius does.
   - Its API returns those transactions (`GET /v1/financialTransactions`): transaction id, own and counterparty IBAN, counterparty name, amount, debit or credit, value date, description and references. Read-only use is enough for pfm.
-  - Billit describes a "non-commercial integration" to automate one's own administration, which is this case. For that it allows a personal API key, without OAuth. Whether every subscription includes the API wasn't found.
+  - Billit describes a "non-commercial integration" to automate one's own administration, which is this case. For that it allows a personal API key, without OAuth. It works with the owner's subscription.
   - The API definition has no booking date and no balance per transaction. pfm needs both: check whether the value date is close enough, and fill in balances by chaining.
   - Only for the company's accounts, not the private ones.
 - **Ponto (Isabel Group): second choice for Business.** Aimed at businesses. Its site says the API is free to use in your own software, on top of a monthly price per linked account. Odoo's older documentation says €4 per account and approval again every 90 days; check both in Ponto before choosing.
@@ -59,6 +59,17 @@ The owner must also approve the bank access again in the bank's app from time to
 4. **Then:** a daily fetch that waits for confirmation.
 
 Step 3 is a risky change: own branch, independent review, and tests on made-up data.
+
+## Result of the Billit trial
+
+30 Dec 2026, one KBC business account linked through CODA, against almost a year of transactions already in pfm (read-only, counts only):
+
+- **Complete:** every transaction was on both sides, none extra, with the same amount and value date. The counterparty's IBAN was the same wherever the CSV had one, and Billit also had it for some without.
+- **Ids:** always present and never used twice.
+- **Booking date: missing.** About one in eight has a booking date 1 to 4 days from its value date. pfm reports by booking date, so some would move to another month, and duplicates must be matched on the value date.
+- **Texts differ:** the counterparty name, `Note` and `Description` replace KBC's long description. pfm would show the same merchant for about three in four. About a third of the transactions that a rule decides today would no longer match, all because of a handful of rules that look at KBC's own wording. Those rules need a second version on the counterparty.
+- **Balances:** none per transaction; chain them from the last known balance.
+- **Belfius:** not linked in Billit yet, so not tried.
 
 ## Not verified
 

@@ -39,6 +39,7 @@ class BillitTrialTests(unittest.TestCase):
     def test_sign_comes_from_the_transaction_type(self):
         self.assertEqual(trial.billit_entry(item(4, "12.35")).cents, -1235)
         self.assertEqual(trial.billit_entry(item(4, "12.35", "Credit")).cents, 1235)
+        self.assertIn("MEMO TEST", trial.billit_entry(item(4, "12.35", Note="MEMO TEST")).text)
         with self.assertRaises(trial.TrialError):
             trial.billit_entry(item(4, "12.35", "Other"))
 
@@ -99,6 +100,13 @@ class BillitTrialTests(unittest.TestCase):
         with self.assertRaises(trial.TrialError):
             trial.billit_get("made-up-key")("https://example.com/v1/x")
         self.assertIsNone(trial._NoRedirects().redirect_request(None, None, 302, "", {}, "https://example.com"))
+
+    def test_keychain_entry_is_the_key_or_a_login(self):
+        self.assertEqual(trial.parse_login("made-up-key"), ("made-up-key", None))
+        self.assertEqual(trial.parse_login('{"key": "made-up-key", "party": "12"}'), ("made-up-key", 12))
+        with self.assertRaises(trial.TrialError) as caught:
+            trial.parse_login('{"secret": "made-up-key"}')
+        self.assertNotIn("made-up-key", str(caught.exception))
 
     def test_company_must_be_chosen_when_there_are_several(self):
         two = {"Companies": [{"PartyID": 1}, {"PartyID": 2}]}

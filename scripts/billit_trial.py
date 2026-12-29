@@ -5,7 +5,8 @@ database and saves nothing. The API key comes from the macOS Keychain. Store it 
 
     security add-generic-password -s pfm-billit -a billit -w
 
-(it asks for the key, so the key doesn't end up in the shell history). Then:
+(it asks for the key, so the key doesn't end up in the shell history). An entry of another app of yours that holds
+{"key", "party"} works too, with --keychain-service and --keychain-account. Then:
 
     .venv/bin/python scripts/billit_trial.py <export.csv> [<export.csv> ...]
 
@@ -60,16 +61,26 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def keychain_key() -> str:
-    found = subprocess.run(
-        ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"], capture_output=True, text=True
-    )
+def keychain_login(service: str, account: Optional[str]) -> tuple[str, Optional[int]]:
+    """The API key and, when it is stored with it, the PartyID: the entry is the key itself or {"key", "party"}."""
+    command = ["/usr/bin/security", "find-generic-password", "-s", service, *(["-a", account] if account else []), "-w"]
+    found = subprocess.run(command, capture_output=True, text=True, timeout=30)
     if found.returncode or not found.stdout.strip():
         raise TrialError(
             "No Billit API key in the Keychain. Store it with: "
             f"security add-generic-password -s {KEYCHAIN_SERVICE} -a billit -w"
         )
-    return found.stdout.strip()
+    return parse_login(found.stdout.strip())
+
+
+def parse_login(stored: str) -> tuple[str, Optional[int]]:
+    if not stored.startswith("{"):
+        return stored, None
+    try:
+        login = json.loads(stored)
+        return str(login["key"]), int(login["party"]) if login.get("party") else None
+    except (ValueError, KeyError, TypeError):
+        raise TrialError("The Keychain entry doesn't hold a Billit key.") from None
 
 
 def billit_get(key: str, party: Optional[int] = None) -> Callable[[str], Any]:
@@ -137,7 +148,7 @@ def billit_entry(item: dict[str, Any]) -> Entry:
         counterparty=(item.get("IBANCounterParty") or "").replace(" ", "").upper(),
         text=" ".join(
             item.get(field) or ""
-            for field in ("NameCounterParty", "Description", "FreeMessage", "BankReference", "ClientReference")
+            for field in ("NameCounterParty", "Description", "Note", "FreeMessage", "BankReference", "ClientReference")
         ),
         reference=str(item.get("BankAccountTransactionID") or ""),
     )
@@ -267,12 +278,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Compare Billit's bank transactions with bank CSV exports (read-only).")
     parser.add_argument("exports", nargs="+", type=Path, metavar="export.csv")
     parser.add_argument("--party", type=int, help="Billit's PartyID, when the key reaches several companies")
+    parser.add_argument("--keychain-service", default=KEYCHAIN_SERVICE, help="the Keychain entry that holds the API key")
+    parser.add_argument("--keychain-account", help="the account name of that entry")
     parser.add_argument("--show", action="store_true", help="also print the transactions that differ, with details")
     options = parser.parse_args()
     try:
         ours = csv_entries(options.exports)
-        key = keychain_key()
-        party = choose_party(billit_get(key)(f"{API}/v1/account/accountInformation"), options.party)
+        key, party = keychain_login(options.keychain_service, options.keychain_account)
+        if options.party or not party:
+            party = choose_party(billit_get(key)(f"{API}/v1/account/accountInformation"), options.party)
         items = fetch_transactions(billit_get(key, party), min(entry.day for entry in ours) - DATE_SLACK)
         print("\n".join(compare(ours, [billit_entry(item) for item in items], options.show)))
     except (TrialError, OSError, ValueError) as error:
