@@ -1,9 +1,11 @@
 import type React from "react";
 import { useState } from "react";
-import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS, type AccountType, type Backup, type ImportPreview, type ImportRecord } from "./types";
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS, type AccountType, type Backup, type FetchResult, type ImportPreview, type ImportRecord } from "./types";
 import { api, errorMessage } from "./api";
 import { money } from "./format";
 import { Icon } from "./Icon";
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** The key shared by previews of the same account, so one choice maps all of its files. */
 const accountKey = (preview: ImportPreview) => `${preview.account_label} ${preview.masked_iban}`;
@@ -61,6 +63,24 @@ export function useImportFlow({
     if (failures.length) throw new Error(`Skipped ${failures.length} file${failures.length === 1 ? "" : "s"}: ${failures.join("; ")}`);
   });
 
+  /** Fetch new transactions from Billit and preview them like files. */
+  const fetchTransactions = () => run("Could not fetch transactions", async () => {
+    onNotice("");
+    await discardPreviews();
+    const result = await api<FetchResult>("/api/import/billit", { method: "POST" });
+    setPreviews(result.previews);
+    setImportTypes(Object.fromEntries(result.previews.map((preview) => [accountKey(preview), preview.account_type || ""])));
+    const leftOut = result.accounts.filter((account) => account.left_out);
+    if (leftOut.length) {
+      throw new Error(leftOut.map((account) =>
+        `Left out ${plural(account.left_out, "transaction")} of ${account.account_label} ${account.masked_iban} dated before ${account.exported_until}: the imported CSV doesn't have ${account.left_out === 1 ? "it" : "them"}. Import a new CSV to check that period.`,
+      ).join(" "));
+    }
+    if (!result.previews.length) {
+      onNotice(`Billit has no new transactions for ${result.accounts.map((account) => `${account.account_label} ${account.masked_iban}`).join(", ")}.`);
+    }
+  });
+
   const setImportType = (preview: ImportPreview, accountType: AccountType | "") =>
     setImportTypes((current) => ({ ...current, [accountKey(preview)]: accountType }));
   const importTypeOf = (preview: ImportPreview) => importTypes[accountKey(preview)] ?? "";
@@ -77,6 +97,8 @@ export function useImportFlow({
     }
     let imported = 0;
     let skipped = 0;
+    let takenOver = 0;
+    let unconfirmed = 0;
     const unsaved: string[] = [];
     // Files with balances of their own go first; deferred ones follow, newest first, so their balances can chain.
     const remaining = [
@@ -87,20 +109,26 @@ export function useImportFlow({
     try {
       while (remaining.length) {
         const preview = remaining[0];
-        const result = await api<{ imported: number; duplicates_skipped: number; source_file_error?: string }>(
+        const result = await api<{ imported: number; duplicates_skipped: number; source_file_error?: string; taken_over?: number; unconfirmed?: number }>(
           `/api/import/${preview.token}/commit`,
           { method: "POST", json: { account_type: importTypeOf(preview) } },
         );
         imported += result.imported;
         skipped += result.duplicates_skipped;
+        takenOver += result.taken_over ?? 0;
+        unconfirmed += result.unconfirmed ?? 0;
         if (result.source_file_error) unsaved.push(`${preview.filename} (${result.source_file_error})`);
         remaining.shift();
       }
     } finally {
       setPreviews(remaining);
-      if (imported || skipped) {
+      if (imported || skipped || takenOver) {
         const copies = unsaved.length ? ` Could not save a copy in source-data of ${unsaved.join("; ")}.` : "";
-        onNotice(`Imported ${imported} transactions; skipped ${skipped} duplicates.${copies}`);
+        const replaced = takenOver ? ` Replaced ${plural(takenOver, "fetched transaction")} by the bank's own data.` : "";
+        const doubtful = unconfirmed
+          ? ` ${plural(unconfirmed, "fetched transaction")} in this period ${unconfirmed === 1 ? "isn't" : "aren't"} in the file: check for doubles.`
+          : "";
+        onNotice(`Imported ${imported} transactions; skipped ${skipped} duplicates.${replaced}${doubtful}${copies}`);
       }
     }
     await onImported(importTypeOf(previews[previews.length - 1]) as AccountType);
@@ -127,7 +155,7 @@ export function useImportFlow({
   };
 
   return {
-    previews, importTypeOf, setImportType, busy, previewFiles, cancelPreview, commitImport, undoImport,
+    previews, importTypeOf, setImportType, busy, previewFiles, fetchTransactions, cancelPreview, commitImport, undoImport,
   };
 }
 
@@ -193,7 +221,7 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
     <div className="panel-actions">
       <button className="btn" disabled={busy} onClick={() => void flow.cancelPreview()}>Cancel</button>
       <button className="btn primary" disabled={busy || !ready} onClick={() => void flow.commitImport()}>
-        {previews.length === 1 ? "Confirm import" : `Import ${previews.length} files`}
+        {previews.length === 1 ? "Confirm import" : previews.some((preview) => preview.fetched) ? `Import ${previews.length} accounts` : `Import ${previews.length} files`}
       </button>
     </div>
   );
@@ -209,7 +237,7 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
         <div className="section-heading">
           <div>
             <p className="eyebrow">IMPORT PREVIEW</p>
-            <h2>{previews.length} files</h2>
+            <h2>{previews.length} {previews.some((preview) => preview.fetched) ? "accounts" : "files"}</h2>
           </div>
           <button className="btn square" disabled={busy} onClick={() => void flow.cancelPreview()} aria-label="Close preview"><Icon name="x" /></button>
         </div>
@@ -255,6 +283,12 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
         </div>
         <button className="btn square" disabled={busy} onClick={() => void flow.cancelPreview()} aria-label="Close preview"><Icon name="x" /></button>
       </div>
+      {preview.fetched && (
+        <p className="muted small">
+          Billit gives the value date, which can differ some days from the booking date, and shorter texts. When you import
+          the bank&apos;s CSV later, it takes the place of these transactions and keeps their notes and the categories you set.
+        </p>
+      )}
       {preview.unknown_columns.length > 0 && (
         <p className="warning">
           Unrecognized columns: {preview.unknown_columns.join(", ")}. They will be preserved with the import.

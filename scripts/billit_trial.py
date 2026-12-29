@@ -14,33 +14,25 @@ database and saves nothing. The API key comes from the macOS Keychain. Store it 
 """
 
 import argparse
-import json
 import re
-import subprocess
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from backend.pfm.core import billit  # noqa: E402
 from backend.pfm.core.database import masked_iban  # noqa: E402
 from backend.pfm.core.parsing import parse_export  # noqa: E402
 
-API = "https://api.billit.be"
 KEYCHAIN_SERVICE = "pfm-billit"
-PAGE_SIZE = 100
-MAX_PAGES = 100
 DATE_SLACK = timedelta(days=5)
 
 
-class TrialError(Exception):
+class TrialError(ValueError):
     """A problem to show to the user as it is."""
 
 
@@ -54,98 +46,12 @@ class Entry:
     reference: str = ""
 
 
-class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    """A redirect would send the API key along to another address."""
-
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
-        return None
-
-
-def keychain_login(service: str, account: Optional[str]) -> tuple[str, Optional[int]]:
-    """The API key and, when it is stored with it, the PartyID: the entry is the key itself or {"key", "party"}."""
-    command = ["/usr/bin/security", "find-generic-password", "-s", service, *(["-a", account] if account else []), "-w"]
-    found = subprocess.run(command, capture_output=True, text=True, timeout=30)
-    if found.returncode or not found.stdout.strip():
-        raise TrialError(
-            "No Billit API key in the Keychain. Store it with: "
-            f"security add-generic-password -s {KEYCHAIN_SERVICE} -a billit -w"
-        )
-    return parse_login(found.stdout.strip())
-
-
-def parse_login(stored: str) -> tuple[str, Optional[int]]:
-    if not stored.startswith("{"):
-        return stored, None
-    try:
-        login = json.loads(stored)
-        return str(login["key"]), int(login["party"]) if login.get("party") else None
-    except (ValueError, KeyError, TypeError):
-        raise TrialError("The Keychain entry doesn't hold a Billit key.") from None
-
-
-def billit_get(key: str, party: Optional[int] = None) -> Callable[[str], Any]:
-    """A function that GETs a Billit URL and returns its JSON."""
-    opener = urllib.request.build_opener(_NoRedirects)
-
-    def get(url: str) -> Any:
-        if not url.startswith(API + "/"):
-            raise TrialError("Billit pointed to an address outside its API, so the script stopped.")
-        headers = {"ApiKey": key, "Accept": "application/json", "User-Agent": "bank-import-trial"}
-        if party is not None:
-            headers["PartyID"] = str(party)
-        try:
-            with opener.open(urllib.request.Request(url, headers=headers), timeout=30) as response:
-                return json.loads(response.read(), parse_float=Decimal)
-        except urllib.error.HTTPError as error:
-            hint = " Check the API key and whether your subscription includes the API." if error.code in (401, 403) else ""
-            raise TrialError(f"Billit answered with error {error.code}.{hint}") from None
-        except (urllib.error.URLError, TimeoutError) as error:
-            raise TrialError(f"Billit could not be reached: {getattr(error, 'reason', error)}") from None
-        except ValueError:
-            raise TrialError("Billit's answer was not JSON.") from None
-
-    return get
-
-
-def choose_party(account: dict[str, Any], wanted: Optional[int]) -> int:
-    parties = [company["PartyID"] for company in account.get("Companies") or []]
-    if wanted is not None:
-        if wanted not in parties:
-            raise TrialError("This API key has no access to that company number.")
-        return wanted
-    if len(parties) != 1:
-        raise TrialError(f"This API key reaches {len(parties)} companies; choose one with --party <PartyID>.")
-    return parties[0]
-
-
-def fetch_transactions(get: Callable[[str], Any], since: date) -> list[dict[str, Any]]:
-    """All transactions with a value date from `since`, page by page."""
-    items: list[dict[str, Any]] = []
-    for _ in range(MAX_PAGES):
-        query = urllib.parse.urlencode({
-            "$filter": f"ValueDate ge DateTime'{since.isoformat()}'",
-            "$orderby": "BankAccountTransactionID",
-            "$top": PAGE_SIZE,
-            "$skip": len(items),
-        })
-        page = get(f"{API}/v1/financialTransactions?{query}").get("Items") or []
-        if not page:
-            return items
-        items.extend(page)
-    raise TrialError(f"Billit returned more than {MAX_PAGES} pages; use exports of a shorter period.")
-
-
 def billit_entry(item: dict[str, Any]) -> Entry:
-    """Billit's amounts have no sign; the direction is in TransactionType."""
-    direction = (item.get("TransactionType") or "").strip().lower()
-    if direction not in ("debet", "debit", "credit"):
-        raise TrialError(f"Unknown transaction type from Billit: {direction or 'empty'}")
-    cents = int((abs(Decimal(str(item["TotalAmount"]))) * 100).quantize(Decimal("1")))
     return Entry(
-        account=(item.get("IBAN") or "").replace(" ", "").upper(),
-        day=datetime.fromisoformat(item["ValueDate"][:10]).date(),
-        cents=cents if direction == "credit" else -cents,
-        counterparty=(item.get("IBANCounterParty") or "").replace(" ", "").upper(),
+        account=billit.iban(item.get("IBAN")),
+        day=billit.value_date(item),
+        cents=billit.amount_cents(item),
+        counterparty=billit.iban(item.get("IBANCounterParty")),
         text=" ".join(
             item.get(field) or ""
             for field in ("NameCounterParty", "Description", "Note", "FreeMessage", "BankReference", "ClientReference")
@@ -284,12 +190,13 @@ def main() -> int:
     options = parser.parse_args()
     try:
         ours = csv_entries(options.exports)
-        key, party = keychain_login(options.keychain_service, options.keychain_account)
+        entry = "/".join(filter(None, (options.keychain_service, options.keychain_account)))
+        key, party = billit.keychain_login(entry)
         if options.party or not party:
-            party = choose_party(billit_get(key)(f"{API}/v1/account/accountInformation"), options.party)
-        items = fetch_transactions(billit_get(key, party), min(entry.day for entry in ours) - DATE_SLACK)
+            party = billit.choose_party(billit.client(key)(billit.API + billit.PATHS[0]), options.party)
+        items = billit.fetch_transactions(billit.client(key, party), min(entry.day for entry in ours) - DATE_SLACK)
         print("\n".join(compare(ours, [billit_entry(item) for item in items], options.show)))
-    except (TrialError, OSError, ValueError) as error:
+    except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0

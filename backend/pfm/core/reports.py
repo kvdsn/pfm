@@ -67,13 +67,14 @@ class _AccountBalances:
 # it follows the file exactly, imports interleave by date, and a day shared by two imports goes to the later one.
 # Use CHAIN_ROWS_SQL as the table and CHAIN_ORDER_SQL as the ORDER BY (reversed: the newest row is last).
 CHAIN_ROWS_SQL = """(
-    SELECT t.*, MAX(t.balance_date) OVER (
+    SELECT t.*, t.fingerprint LIKE 'billit:%' AS fetched, MAX(t.balance_date) OVER (
         PARTITION BY t.account_id, t.import_id ORDER BY t.row_number DESC ROWS UNBOUNDED PRECEDING
     ) AS m
     FROM transactions t WHERE t.deleted_at IS NULL AND t.balance_cents IS NOT NULL
 )"""
-CHAIN_ORDER_SQL = "m, import_id, row_number DESC"
-CHAIN_ORDER_NEWEST_FIRST_SQL = "m DESC, import_id DESC, row_number ASC"
+# Fetched transactions (see billit.py) continue from the last export: an export takes over those it holds.
+CHAIN_ORDER_SQL = "fetched, m, import_id, row_number DESC"
+CHAIN_ORDER_NEWEST_FIRST_SQL = "fetched DESC, m DESC, import_id DESC, row_number ASC"
 
 
 def _account_balances(db: sqlite3.Connection, account_type: str) -> list[_AccountBalances]:

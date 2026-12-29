@@ -1,6 +1,6 @@
 # Automatic bank import (KBC and Belfius)
 
-Research of 29 Dec 2026. The owner chose the business trial through Billit first (29 Dec 2026). The trial succeeded the same day (see "Result of the Billit trial"); pfm itself is unchanged.
+Research of 29 Dec 2026. The owner chose the business trial through Billit first (29 Dec 2026). The trial succeeded the same day (see "Result of the Billit trial"); "Fetch transactions" for accounts linked in Billit was built after it; see docs/REQUIREMENTS.md.
 
 ## Answer
 
@@ -69,7 +69,7 @@ Step 3 is a risky change: own branch, independent review, and tests on made-up d
 - **Booking date: missing.** About one in eight has a booking date 1 to 4 days from its value date. pfm reports by booking date, so some would move to another month, and duplicates must be matched on the value date.
 - **Texts differ:** the counterparty name, `Note` and `Description` replace KBC's long description. pfm would show the same merchant for about three in four. About a third of the transactions that a rule decides today would no longer match, all because of a handful of rules that look at KBC's own wording. Those rules need a second version on the counterparty.
 - **Balances:** none per transaction; chain them from the last known balance.
-- **Belfius:** not linked in Billit yet, so not tried.
+- **Belfius** (linked through PSD2 the next day): every transaction in pfm for the shared period was in Billit too, about nine weeks back. PSD2 also gives the value date, so it doesn't solve the missing booking date. Belfius often books after the value date, KBC on or before it.
 
 ## Not verified
 

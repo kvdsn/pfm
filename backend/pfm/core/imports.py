@@ -1,9 +1,11 @@
 """Accounts, staged CSV imports, and import history."""
 
 import json
+import os
 import sqlite3
 import uuid
-from datetime import datetime
+from collections import Counter
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
@@ -17,7 +19,8 @@ from .database import (
     masked_iban,
     require_account_type,
 )
-from .parsing import parse_export, pending_fingerprints, transaction_fingerprint
+from . import billit
+from .parsing import ParsedExport, parse_export, pending_fingerprints, transaction_fingerprint
 from .reports import CHAIN_ORDER_NEWEST_FIRST_SQL, CHAIN_ROWS_SQL
 from .rules import account_rules, classify, matching_rule, rule_values
 from .source_files import move_account_folder, save_source_file
@@ -25,6 +28,9 @@ from .statements import refresh_card_settlements, remove_empty_statements, store
 
 STAGING_TTL_SECONDS = 30 * 60
 PREVIEW_ROWS = 10
+# How far before the last export a fetch looks back, to recognize what is already there.
+FETCH_OVERLAP = timedelta(days=15)
+IS_FETCHED_SQL = f"fingerprint LIKE '{billit.FINGERPRINT_PREFIX}%'"
 
 
 def account_label(bank: str, kind: str) -> str:
@@ -260,10 +266,10 @@ def fill_chained_balances(
     )
     newest_date = max(row["_booking_date"] for row in rows)
     anchor = db.execute(
-        """
+        f"""
         SELECT amount_cents, balance_cents FROM transactions
         WHERE account_id = ? AND deleted_at IS NULL
-          AND balance_cents IS NOT NULL AND booking_date > ?
+          AND balance_cents IS NOT NULL AND booking_date > ? AND NOT {IS_FETCHED_SQL}
         ORDER BY booking_date ASC, id DESC
         LIMIT 1
         """,
@@ -276,10 +282,10 @@ def fill_chained_balances(
             balance -= int(row["_amount_cents"])
         return
     before = db.execute(
-        """
+        f"""
         SELECT balance_cents FROM transactions
         WHERE account_id = ? AND deleted_at IS NULL
-          AND balance_cents IS NOT NULL AND booking_date < ?
+          AND balance_cents IS NOT NULL AND booking_date < ? AND NOT {IS_FETCHED_SQL}
         ORDER BY booking_date DESC, import_id DESC, row_number ASC
         LIMIT 1
         """,
@@ -295,6 +301,88 @@ def fill_chained_balances(
             running += int(row["_amount_cents"])
         if running is not None:
             row["_balance_cents"] = str(running)
+
+
+def _same_payment(value_date: Optional[str], cents: int) -> tuple[str, int]:
+    """What a fetched transaction and its row in an export share: the texts and the booking date differ."""
+    return (value_date or "", cents)
+
+
+def _row_value_date(row: dict[str, str]) -> str:
+    return row.get("_value_date") or datetime.strptime(row["Valuta"], "%d/%m/%Y").date().isoformat()
+
+
+def _last_exported(db: sqlite3.Connection, account_id: int) -> Optional[sqlite3.Row]:
+    """The newest row that came from an export: fetched balances continue from it."""
+    return db.execute(
+        f"""
+        SELECT booking_date, balance_cents FROM {CHAIN_ROWS_SQL}
+        WHERE account_id = ? AND NOT fetched ORDER BY {CHAIN_ORDER_NEWEST_FIRST_SQL} LIMIT 1
+        """,
+        (account_id,),
+    ).fetchone()
+
+
+def _exported_until(db: sqlite3.Connection, account_id: int) -> tuple[Optional[date], timedelta]:
+    """The newest booking date in the account's exports, and how long after its value date the bank has booked a
+    transaction at most: nothing at KBC, over a week at Belfius. A fetched transaction has only a value date, so one
+    from up to that long before the newest booking date can still be new."""
+    found = db.execute(
+        f"""
+        SELECT MAX(booking_date) AS last, MAX(julianday(booking_date) - julianday(value_date)) AS lag
+        FROM transactions WHERE account_id = ? AND NOT {IS_FETCHED_SQL}
+        """,
+        (account_id,),
+    ).fetchone()
+    if found["last"] is None:
+        return None, timedelta(0)
+    return date.fromisoformat(found["last"]), min(timedelta(days=max(0, round(found["lag"] or 0))), FETCH_OVERLAP)
+
+
+def _mark_known_fetched(db: sqlite3.Connection, account_id: int, rows: list[dict[str, str]]) -> None:
+    """Mark the fetched rows that are already stored: under Billit's id, or as a row of an export, each export row
+    standing for one of them."""
+    fetched_ids = set()
+    exported: Counter[tuple[str, int]] = Counter()
+    for stored in db.execute(
+        f"SELECT fingerprint, value_date, source_amount_cents, {IS_FETCHED_SQL} AS fetched FROM transactions "
+        "WHERE account_id = ?",
+        (account_id,),
+    ):
+        if stored["fetched"]:
+            fetched_ids.add(stored["fingerprint"])
+        else:
+            exported[_same_payment(stored["value_date"], stored["source_amount_cents"])] += 1
+    for row in rows:
+        payment = _same_payment(row["_value_date"], int(row["_amount_cents"]))
+        row["_known"] = ""
+        if row["_fingerprint"] in fetched_ids:
+            row["_known"] = "1"
+        elif exported[payment] > 0:
+            exported[payment] -= 1
+            row["_known"] = "1"
+
+
+def _chain_fetched_balances(db: sqlite3.Connection, account_id: int) -> None:
+    """Give the account's fetched transactions a balance: the last export's balance plus every amount since."""
+    last = _last_exported(db, account_id)
+    until, _ = _exported_until(db, account_id)
+    # Newer export rows without a balance leave nothing to continue from.
+    running = None if last is None or last["booking_date"] < until.isoformat() else int(last["balance_cents"])
+    for row in db.execute(
+        f"""
+        SELECT id, source_amount_cents FROM (
+            SELECT *, MAX(balance_date) OVER (
+                PARTITION BY import_id ORDER BY row_number DESC ROWS UNBOUNDED PRECEDING
+            ) AS m
+            FROM transactions WHERE account_id = ? AND {IS_FETCHED_SQL}
+        ) ORDER BY m, import_id, row_number DESC
+        """,
+        (account_id,),
+    ).fetchall():
+        if running is not None:
+            running += int(row["source_amount_cents"])
+        db.execute("UPDATE transactions SET balance_cents = ? WHERE id = ?", (running, row["id"]))
 
 
 def _import_records(db: sqlite3.Connection, where: str, params: tuple, limit: Optional[int] = None) -> list[dict[str, Any]]:
@@ -336,7 +424,7 @@ def import_history(database_path: Path, account_type: str, limit: Optional[int] 
 def undo_import(database_path: Path, import_id: int) -> dict[str, Any]:
     """Remove an import's transactions; account mappings and categories are kept."""
     with connect(database_path) as db:
-        imported = db.execute("SELECT filename FROM imports WHERE id = ?", (import_id,)).fetchone()
+        imported = db.execute("SELECT filename, account_id FROM imports WHERE id = ?", (import_id,)).fetchone()
         if imported is None:
             raise LookupError("Import not found")
         db.execute(
@@ -367,6 +455,7 @@ def undo_import(database_path: Path, import_id: int) -> dict[str, Any]:
         )
         deleted = db.execute("DELETE FROM transactions WHERE import_id = ?", (import_id,))
         db.execute("DELETE FROM imports WHERE id = ?", (import_id,))
+        _chain_fetched_balances(db, imported["account_id"])
         remove_empty_statements(db)
         refresh_card_settlements(db)
     return {"filename": imported["filename"], "removed_transactions": deleted.rowcount}
@@ -376,6 +465,20 @@ def _expire_staged_imports(staging: dict[str, Any], now: float) -> None:
     for token, staged in list(staging.items()):
         if now - staged["created_at"] > STAGING_TTL_SECONDS:
             staging.pop(token, None)
+
+
+def _preview_rows(rows: list[dict[str, str]], rules: dict[str, Any]) -> list[dict[str, Any]]:
+    preview = []
+    for row in rows[:PREVIEW_ROWS]:
+        cents = int(row["_amount_cents"])
+        suggestions = {}
+        for account_type, rules_for_type in rules.items():
+            category, flow_type = classify(rules_for_type, cents, row)
+            suggestions[account_type] = {"category": category, "flow_type": flow_type}
+        preview.append(
+            {"date": row["_booking_date"], **rule_values(row), "amount": format_money(cents), "suggestions": suggestions}
+        )
+    return preview
 
 
 def stage_import(
@@ -401,16 +504,7 @@ def stage_import(
             duplicates += 1
         existing.update(item for item in (fingerprint, pending) if item)
 
-    preview = []
-    for row in rows[:PREVIEW_ROWS]:
-        cents = int(row["_amount_cents"])
-        suggestions = {}
-        for account_type, rules_for_type in rules.items():
-            category, flow_type = classify(rules_for_type, cents, row)
-            suggestions[account_type] = {"category": category, "flow_type": flow_type}
-        preview.append(
-            {"date": row["_booking_date"], **rule_values(row), "amount": format_money(cents), "suggestions": suggestions}
-        )
+    preview = _preview_rows(rows, rules)
 
     token = uuid.uuid4().hex
     safe_filename = Path(filename.replace("\\", "/")).name[:255] or "bank-export.csv"
@@ -438,8 +532,133 @@ def stage_import(
     }
 
 
+def stage_fetched(
+    database_path: Path, staging: dict[str, Any], get: Optional[billit.Get] = None, today: Optional[date] = None
+) -> dict[str, Any]:
+    """Fetch the new transactions of every bank account Billit has too, and stage them per account for review.
+
+    Only accounts with an export are fetched: their balance is the starting point. A transaction dated before the
+    last export that isn't in it is left out and counted, because an export is complete for its period."""
+    now = datetime.now().timestamp()
+    _expire_staged_imports(staging, now)
+    with connect(database_path) as db:
+        accounts = []
+        for account in db.execute("SELECT id, iban, bank, kind, account_type FROM accounts WHERE kind = 'bank' ORDER BY id").fetchall():
+            last, lag = _exported_until(db, account["id"])
+            if last is not None:
+                accounts.append((account, last, lag))
+        if not accounts:
+            raise ValueError("Import a CSV of the bank account first; fetching continues from its last balance.")
+        rules = {account_type: account_rules(db, account_type) for account_type in ACCOUNT_TYPES}
+    get = get or billit.connect_billit(os.environ.get(billit.KEYCHAIN_VARIABLE, ""))
+    items = billit.fetch_transactions(get, min(last for _, last, _ in accounts) - FETCH_OVERLAP)
+    by_iban: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        by_iban.setdefault(billit.iban(item.get("IBAN")), []).append(item)
+
+    previews, checked = [], []
+    for account, last, lag in accounts:
+        if account["iban"] not in by_iban:
+            continue
+        rows = [billit.export_row(item) for item in by_iban[account["iban"]] if billit.value_date(item) >= last - FETCH_OVERLAP]
+        rows.sort(key=lambda row: (row["_value_date"], int(row["Billit ID"])), reverse=True)  # newest first, as banks do
+        with connect(database_path) as db:
+            _mark_known_fetched(db, account["id"], rows)
+        earliest = (last - lag).isoformat()
+        early = [row for row in rows if not row["_known"] and row["_value_date"] < earliest]
+        new = [row for row in rows if not row["_known"] and row["_value_date"] >= earliest]
+        for row in new:
+            # What the last export doesn't have was booked after it.
+            row["_booking_date"] = max(row["_value_date"], last.isoformat())
+        label = account_label(account["bank"], account["kind"])
+        checked.append({
+            "account_label": label, "masked_iban": masked_iban(account["iban"]), "new_count": len(new),
+            "left_out": len(early), "exported_until": last.isoformat(),
+        })
+        if not new:
+            continue
+        for number, row in enumerate(new, start=1):
+            row["_row_number"] = str(number)
+        filename = f"Billit {(today or date.today()).isoformat()}"
+        token = uuid.uuid4().hex
+        staging[token] = {
+            "parsed": ParsedExport(account["iban"], account["bank"], account["kind"], new, []),
+            "iban": account["iban"], "rows": new, "filename": filename, "contents": None, "created_at": now,
+            "fetched": True,
+        }
+        previews.append({
+            "token": token,
+            "filename": filename,
+            "masked_iban": masked_iban(account["iban"]),
+            "account_label": label,
+            "account_type": account["account_type"],
+            "account_type_required": False,
+            "transaction_count": len(new),
+            "duplicate_count": len(rows) - len(new) - len(early),
+            "new_count": len(new),
+            "unknown_columns": [],
+            "preview": _preview_rows(new, rules),
+            "sample_truncated": len(new) > PREVIEW_ROWS,
+            "balances_deferred": False,
+            "last_date": new[0]["_booking_date"],
+            "fetched": True,
+        })
+    if not checked:
+        raise ValueError("Billit has no recent transactions for the accounts in this app. Check the bank link in Billit.")
+    return {"previews": previews, "accounts": checked}
+
+
 def cancel_staged_import(token: str, staging: dict[str, Any]) -> None:
     staging.pop(token, None)
+
+
+def _booking_span(rows: list[dict[str, str]]) -> tuple[str, str]:
+    dates = [row["_booking_date"] for row in rows]
+    return min(dates), max(dates)
+
+
+def _fetched_transactions(db: sqlite3.Connection, account_id: int) -> dict[tuple[str, int], list[sqlite3.Row]]:
+    """The account's fetched transactions, oldest first, by what an export's row shares with them."""
+    waiting: dict[tuple[str, int], list[sqlite3.Row]] = {}
+    for stored in db.execute(
+        f"""
+        SELECT id, value_date, source_amount_cents, category_id, category_source FROM transactions
+        WHERE account_id = ? AND {IS_FETCHED_SQL} ORDER BY id
+        """,
+        (account_id,),
+    ):
+        waiting.setdefault(_same_payment(stored["value_date"], stored["source_amount_cents"]), []).append(stored)
+    return waiting
+
+
+def _take_over(
+    db: sqlite3.Connection, stored: sqlite3.Row, account_type: str, import_id: int, row: dict[str, str],
+    fingerprint: str, match: Any,
+) -> None:
+    """Turn a fetched transaction into the export's row, which has the bank's booking date, balance and texts.
+
+    The transaction stays the same one, with its note, follow-up and bookings. Its category changes only when a rule
+    decides it and it wasn't set by hand."""
+    db.execute(
+        """
+        UPDATE transactions SET import_id = ?, row_number = ?, booking_date = ?, balance_date = ?, balance_cents = ?,
+               merchant = ?, description = ?, counterparty_iban = ?, reference = ?, source_json = ?, fingerprint = ?
+        WHERE id = ?
+        """,
+        (
+            import_id, int(row["_row_number"]), row["_booking_date"], row["_booking_date"],
+            int(row["_balance_cents"]) if row["_balance_cents"] else None,
+            row.get("Naam tegenpartij", ""), row.get("Vrije mededeling") or row.get("Omschrijving", ""),
+            row.get("rekeningnummer tegenpartij", "").replace(" ", "").upper(), row.get("gestructureerde mededeling", ""),
+            json.dumps({key: value for key, value in row.items() if not key.startswith("_")}, ensure_ascii=False),
+            fingerprint, stored["id"],
+        ),
+    )
+    if match and stored["category_source"] != "manual":
+        db.execute(
+            "UPDATE transactions SET category_id = ?, flow_type = ?, category_source = 'rule', category_rule_id = ? WHERE id = ?",
+            (get_category_id(db, account_type, match.category_name), match.flow_type, match.id, stored["id"]),
+        )
 
 
 def commit_import(
@@ -454,6 +673,8 @@ def commit_import(
 
     inserted = 0
     duplicates = 0
+    taken_over = 0
+    fetched = bool(staged.get("fetched"))
     now = datetime.now().astimezone().isoformat()
     with connect(database_path) as db:
         parsed = staged["parsed"]
@@ -484,9 +705,13 @@ def commit_import(
                 row["_balance_cents"] = ""
             staged["rows"][0]["_chain_anchor"] = "1"
             fill_chained_balances(db, staged["rows"], account, known)
+        if fetched:
+            # Check again against what is stored now: an export may have been imported since the preview.
+            _mark_known_fetched(db, account_id, staged["rows"])
+        waiting = {} if fetched else _fetched_transactions(db, account_id)
         for row, pending in zip(staged["rows"], pending_fingerprints(staged["rows"])):
-            fingerprint = transaction_fingerprint(row)
-            if _is_known(fingerprint, pending, existing):
+            fingerprint = row["_fingerprint"] if fetched else transaction_fingerprint(row)
+            if row.get("_known") or _is_known(fingerprint, pending, existing):
                 duplicates += 1
                 continue
             existing.update(item for item in (fingerprint, pending) if item)
@@ -496,6 +721,11 @@ def commit_import(
                 category_name, flow_type, source = match.category_name, match.flow_type, "rule"
             else:
                 category_name, flow_type, source = UNCATEGORIZED, default_flow_type(cents), "default"
+            same = waiting.get(_same_payment(_row_value_date(row), cents))
+            if same:
+                _take_over(db, same.pop(0), account_type, import_id, row, fingerprint, match)
+                taken_over += 1
+                continue
             try:
                 db.execute(
                     """
@@ -512,7 +742,7 @@ def commit_import(
                         int(row["_row_number"]),
                         row["_booking_date"],
                         row["_booking_date"],
-                        row.get("_value_date") or datetime.strptime(row["Valuta"], "%d/%m/%Y").date().isoformat(),
+                        _row_value_date(row),
                         cents,
                         cents,
                         int(row["_balance_cents"]) if row["_balance_cents"] else None,
@@ -537,13 +767,30 @@ def commit_import(
                 duplicates += 1
         db.execute(
             "UPDATE imports SET inserted_count = ?, duplicate_count = ? WHERE id = ?",
-            (inserted, duplicates, import_id),
+            (inserted + taken_over, duplicates, import_id),
         )
+        # An export is complete for its period, so a fetched transaction in it that found no row may be a double.
+        # One valued shortly before its end may still be booked later.
+        _, lag = _exported_until(db, account_id)
+        first_day, last_day = _booking_span(staged["rows"])
+        last_day = (date.fromisoformat(last_day) - lag).isoformat()
+        unconfirmed = 0 if fetched else db.execute(
+            f"SELECT COUNT(*) FROM transactions WHERE account_id = ? AND deleted_at IS NULL AND {IS_FETCHED_SQL} "
+            "AND value_date >= ? AND value_date < ?",
+            (account_id, first_day, last_day),
+        ).fetchone()[0]
+        _chain_fetched_balances(db, account_id)
         refresh_card_settlements(db)
     staging.pop(token, None)
     if account is not None and account["account_type"] != account_type:
         _move_source_folder(database_path, account, account_type)
     result: dict[str, Any] = {"imported": inserted, "duplicates_skipped": duplicates, "account_type": account_type}
+    if taken_over:
+        result["taken_over"] = taken_over
+    if unconfirmed:
+        result["unconfirmed"] = unconfirmed
+    if fetched:
+        return result
     # The import is already stored; a copy that cannot be saved is reported, never fatal.
     try:
         result["source_file"] = save_source_file(database_path, account_type, parsed, staged["contents"])

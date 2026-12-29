@@ -1,0 +1,260 @@
+import json
+import os
+import tempfile
+import unittest
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
+
+from fastapi.testclient import TestClient
+
+from backend.pfm import core
+from backend.pfm.core import billit
+from backend.pfm.core.database import connect
+from backend.pfm.server import create_app
+
+IBAN = "BE00000000000001"
+PEER = "BE00000000000009"
+HEADER = (
+    "Rekeningnummer;Munt;Datum;Omschrijving;Valuta;Bedrag;Saldo;rekeningnummer tegenpartij;"
+    "Naam tegenpartij;Vrije mededeling"
+)
+
+
+def csv_file(*rows):
+    """Rows are (booking day, value day, cents, balance cents, text), newest first; the days are in May 2026."""
+    def money(cents):
+        return f"{cents / 100:.2f}".replace(".", ",")
+    lines = [
+        f"{IBAN};EUR;{booked:02d}/05/2026;{text};{valued:02d}/05/2026;{money(cents)};{money(balance)};{PEER};Shop Test;"
+        for booked, valued, cents, balance, text in rows
+    ]
+    return ("\n".join([HEADER, *lines]) + "\n").encode()
+
+
+def item(number, day, cents, **extra):
+    return {
+        "BankAccountTransactionID": number, "IBAN": IBAN, "TotalAmount": Decimal(abs(cents)) / 100,
+        "TransactionType": "Credit" if cents > 0 else "Debet", "ValueDate": f"2026-05-{day:02d}T00:00:00",
+        "Currency": "EUR", "IBANCounterParty": PEER, "NameCounterParty": "Shop Test", "Note": f"note {number}", **extra,
+    }
+
+
+FIRST = csv_file((8, 8, -500, 9000, "COFFEE"), (8, 8, -500, 9500, "COFFEE"), (6, 7, 1000, 10000, "REFUND"))
+FIRST_ITEMS = [item(1, 7, 1000), item(2, 8, -500), item(3, 8, -500)]
+
+
+class FetchTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        clean = {key: value for key, value in os.environ.items() if not key.startswith("PFM_")}
+        environment = patch.dict(os.environ, clean, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.database = Path(folder.name) / "finance.sqlite3"
+        core.initialize(self.database)
+        self.staging = {}
+
+    def import_csv(self, contents):
+        token = core.stage_import(self.database, "x.csv", contents, self.staging)["token"]
+        return core.commit_import(self.database, token, "business", self.staging)
+
+    def stage(self, items):
+        def get(url):
+            query = parse_qs(urlparse(url).query)
+            since, skip = query["$filter"][0].split("'")[1], int(query["$skip"][0])
+            return {"Items": [i for i in items if i["ValueDate"][:10] >= since][skip:skip + 2]}
+        return core.stage_fetched(self.database, self.staging, get=get, today=date(2026, 5, 20))
+
+    def fetch(self, items):
+        return [
+            core.commit_import(self.database, preview["token"], "business", self.staging)
+            for preview in self.stage(items)["previews"]
+        ]
+
+    def rows(self):
+        with connect(self.database) as db:
+            return db.execute(
+                "SELECT t.*, c.name AS category FROM transactions t JOIN categories c ON c.id = t.category_id "
+                "ORDER BY t.booking_date, t.amount_cents, t.id"
+            ).fetchall()
+
+    def overview(self):
+        return core.account_overview(self.database)[0]
+
+    def test_only_new_transactions_are_staged_and_their_balances_follow_the_export(self):
+        self.import_csv(FIRST)
+        items = [*FIRST_ITEMS, item(4, 11, -250), item(5, 12, 2000)]
+        staged = self.stage(items)
+        [preview] = staged["previews"]
+        self.assertEqual((preview["new_count"], preview["duplicate_count"]), (2, 3))
+        self.assertEqual(preview["preview"][0]["merchant"], "Shop Test")
+        self.assertEqual(len(self.rows()), 3)  # nothing is stored before the commit
+        core.commit_import(self.database, preview["token"], "business", self.staging)
+        self.assertEqual([row["balance_cents"] for row in self.rows()][-2:], [8750, 10750])
+        self.assertEqual(self.overview()["latest_balance"], "107.50")
+        self.assertEqual(self.overview()["balance_check"], {"gaps": [], "unchecked": 0})
+
+    def test_an_equal_extra_payment_is_new(self):
+        self.import_csv(FIRST)
+        [preview] = self.stage([*FIRST_ITEMS, item(4, 8, -500)])["previews"]
+        self.assertEqual(preview["new_count"], 1)
+
+    def test_fetching_again_adds_nothing(self):
+        self.import_csv(FIRST)
+        items = [*FIRST_ITEMS, item(4, 11, -250)]
+        self.fetch(items)
+        again = self.stage(items)
+        self.assertEqual(again["previews"], [])
+        self.assertEqual(again["accounts"][0]["new_count"], 0)
+
+    def test_a_late_lower_date_keeps_the_balances_connected(self):
+        self.import_csv(FIRST)
+        self.fetch([*FIRST_ITEMS, item(4, 14, -250)])
+        self.fetch([*FIRST_ITEMS, item(4, 14, -250), item(5, 12, 2000)])
+        self.assertEqual(self.overview()["latest_balance"], "107.50")
+        self.assertEqual(self.overview()["balance_check"]["gaps"], [])
+        history = core.balance_history(self.database, "business", "2026-05", None, today=date(2026, 5, 20))["points"]
+        self.assertEqual({p["date"][-2:]: p["balance"] for p in history if p["date"][-2:] in ("08", "12", "14")},
+                         {"08": "90.00", "12": "110.00", "14": "107.50"})
+
+    def test_a_csv_takes_the_place_of_fetched_transactions_and_keeps_what_the_owner_did(self):
+        self.import_csv(FIRST)
+        self.fetch([*FIRST_ITEMS, item(4, 11, -250), item(5, 12, 2000)])
+        fetched = next(row for row in self.rows() if row["amount_cents"] == -250)
+        with connect(self.database) as db:
+            category = db.execute(
+                "INSERT INTO categories(account_type, name) VALUES ('business', 'Office Test')").lastrowid
+            db.execute("UPDATE transactions SET note = 'mine', category_id = ?, category_source = 'manual' WHERE id = ?",
+                       (category, fetched["id"]))
+        result = self.import_csv(csv_file(
+            (12, 12, -100, 10650, "NOT FETCHED"), (12, 12, 2000, 10750, "SALE"), (9, 11, -250, 8750, "LUNCH"),
+            (8, 8, -500, 9000, "COFFEE"),
+        ))
+        self.assertEqual((result["imported"], result["taken_over"], result["duplicates_skipped"]), (1, 2, 1))
+        self.assertNotIn("unconfirmed", result)
+        self.assertEqual(len(self.rows()), 6)
+        lunch = next(row for row in self.rows() if row["amount_cents"] == -250)
+        self.assertEqual((lunch["id"], lunch["booking_date"], lunch["balance_cents"]), (fetched["id"], "2026-05-09", 8750))
+        self.assertEqual((lunch["note"], lunch["category"]), ("mine", "Office Test"))
+        self.assertEqual(json.loads(lunch["source_json"])["Omschrijving"], "LUNCH")
+        self.assertEqual(self.overview()["latest_balance"], "106.50")
+        self.assertEqual(self.overview()["balance_check"], {"gaps": [], "unchecked": 0})
+        # Billit still has them; they are recognized as rows of the export now.
+        self.assertEqual(self.stage([*FIRST_ITEMS, item(4, 11, -250), item(5, 12, 2000), item(6, 12, -100)])["previews"], [])
+
+    def test_fetched_transactions_after_the_csv_continue_from_it(self):
+        self.import_csv(FIRST)
+        self.fetch([*FIRST_ITEMS, item(4, 11, -250), item(5, 12, 2000)])
+        self.import_csv(csv_file((11, 11, -100, 8650, "NOT FETCHED"), (11, 11, -250, 8750, "LUNCH")))
+        self.assertEqual(self.overview()["latest_balance"], "106.50")
+        self.assertEqual(self.overview()["balance_check"]["gaps"], [])
+
+    def test_warns_about_a_fetched_transaction_the_csv_does_not_have(self):
+        self.import_csv(FIRST)
+        self.fetch([*FIRST_ITEMS, item(4, 11, -250)])
+        result = self.import_csv(csv_file((14, 14, -100, 8650, "LATER"), (9, 9, -250, 8750, "OTHER VALUE DATE")))
+        self.assertEqual(result["unconfirmed"], 1)
+
+    def test_leaves_out_what_the_export_should_have_had(self):
+        self.import_csv(FIRST)
+        staged = self.stage([*FIRST_ITEMS, item(9, 6, -777)])
+        self.assertEqual(staged["previews"], [])
+        self.assertEqual(staged["accounts"][0]["left_out"], 1)
+
+    def test_a_bank_that_books_after_the_value_date(self):
+        # This bank booked one 4 days after its value date, so an unknown one from 3 days before the end is new.
+        self.import_csv(csv_file((8, 8, -500, 9000, "COFFEE"), (7, 3, -500, 9500, "SLOW")))
+        items = [item(1, 3, -500), item(2, 8, -500), item(3, 5, -250), item(4, 2, -777)]
+        staged = self.stage(items)
+        self.assertEqual((staged["accounts"][0]["new_count"], staged["accounts"][0]["left_out"]), (1, 1))
+        core.commit_import(self.database, staged["previews"][0]["token"], "business", self.staging)
+        late = next(row for row in self.rows() if row["amount_cents"] == -250)
+        self.assertEqual((late["booking_date"], late["value_date"], late["balance_cents"]), ("2026-05-08", "2026-05-05", 8750))
+        # A CSV that ends too soon to have it gives no false warning; the one that has it takes over.
+        self.assertNotIn("unconfirmed", self.import_csv(csv_file((9, 9, -100, 8900, "OTHER"))))
+        self.assertEqual(self.overview()["latest_balance"], "86.50")
+        self.assertEqual(self.import_csv(csv_file((10, 5, -250, 8650, "LATE")))["taken_over"], 1)
+        self.assertEqual(self.overview()["balance_check"]["gaps"], [])
+
+    def test_undo_removes_the_fetched_ones_only(self):
+        self.import_csv(FIRST)
+        self.fetch([*FIRST_ITEMS, item(4, 11, -250)])
+        newest = core.import_history(self.database, "business")[0]
+        self.assertEqual(newest["filename"], "Billit 2026-05-20")
+        self.assertEqual(core.undo_import(self.database, newest["id"])["removed_transactions"], 1)
+        self.assertEqual(self.overview()["latest_balance"], "90.00")
+
+    def test_a_removed_fetched_transaction_stays_removed(self):
+        self.import_csv(FIRST)
+        items = [*FIRST_ITEMS, item(4, 11, -250)]
+        self.fetch(items)
+        with connect(self.database) as db:
+            db.execute("UPDATE transactions SET deleted_at = 'x' WHERE amount_cents = -250")
+        self.assertEqual(self.stage(items)["previews"], [])
+        self.import_csv(csv_file((11, 11, -250, 8750, "LUNCH")))
+        self.assertEqual(sum(row["deleted_at"] is None for row in self.rows()), 3)
+
+    def test_needs_an_export_first_and_a_linked_account(self):
+        with self.assertRaisesRegex(ValueError, "Import a CSV"):
+            self.stage(FIRST_ITEMS)
+        self.import_csv(FIRST)
+        with self.assertRaisesRegex(ValueError, "bank link"):
+            self.stage([item(1, 9, 100, IBAN="BE00000000000077")])
+
+    def test_endpoints(self):
+        client = TestClient(create_app(self.database))
+        self.assertEqual(client.get("/api/import/billit").json(), {"available": False})
+        json_header = {"content-type": "application/json"}
+        self.assertEqual(client.post("/api/import/billit", headers=json_header).status_code, 409)
+        self.import_csv(FIRST)
+        with patch.dict(os.environ, {billit.KEYCHAIN_VARIABLE: "made-up"}), \
+                patch.object(billit, "connect_billit", side_effect=billit.BillitError("No key.")):
+            self.assertEqual(client.get("/api/import/billit").json(), {"available": True})
+            answer = client.post("/api/import/billit", headers=json_header)
+        self.assertEqual((answer.status_code, answer.json()["detail"]), (400, "No key."))
+
+
+class ClientTests(unittest.TestCase):
+    def test_rows_keep_sign_and_refuse_what_they_cannot_read(self):
+        self.assertEqual(billit.export_row(item(1, 4, -1235))["Bedrag"], "-12,35")
+        self.assertEqual(billit.amount_cents(item(1, 4, 1235)), 1235)
+        for broken in ({"TransactionType": "Other"}, {"ValueDate": None}, {"TotalAmount": None}, {"Currency": "USD"}):
+            with self.assertRaises(billit.BillitError):
+                billit.export_row(item(1, 4, -1235, **broken))
+
+    def test_reads_every_page_once(self):
+        stored = [item(n, 4, -100) for n in range(1, 121)]
+
+        def get(url):
+            skip = int(parse_qs(urlparse(url).query)["$skip"][0])
+            return {"Items": stored[skip:skip + 50]}
+
+        self.assertEqual(billit.fetch_transactions(get, date(2026, 5, 1)), stored)
+
+    def test_the_key_only_goes_to_the_known_addresses(self):
+        get = billit.client("made-up-key")
+        for url in ("https://example.com/v1/financialTransactions", billit.API + "/v1/orders", billit.API + ".example.com/"):
+            with self.assertRaises(billit.BillitError):
+                get(url)
+        self.assertIsNone(billit._NoRedirects().redirect_request(None, None, 302, "", {}, "https://example.com"))
+
+    def test_keychain_entry_is_the_key_or_a_login(self):
+        self.assertEqual(billit.parse_login("made-up-key"), ("made-up-key", None))
+        self.assertEqual(billit.parse_login('{"key": "made-up-key", "party": "12"}'), ("made-up-key", 12))
+        with self.assertRaises(billit.BillitError) as caught:
+            billit.parse_login('{"secret": "made-up-key"}')
+        self.assertNotIn("made-up-key", str(caught.exception))
+
+    def test_company_must_be_clear(self):
+        two = {"Companies": [{"PartyID": 1}, {"PartyID": 2}]}
+        with self.assertRaises(billit.BillitError):
+            billit.choose_party(two)
+        self.assertEqual(billit.choose_party(two, 2), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

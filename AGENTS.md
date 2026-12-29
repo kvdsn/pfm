@@ -12,6 +12,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `PFM_BACKUP_DIR` is the user's synced backup folder. Read it from the mini's plist (`plutil -p ~/Library/LaunchAgents/be.vdsn.pfm.app.plist`) or ask, and never write it into the repo.
   - An empty app usually means `PFM_HOME` is set or the database is missing: the app silently creates an empty one.
 - **`PFM_ALLOWED_HOSTS`** (in the mini's plist) holds the names the app answers on besides localhost. A new address must be added there first, or the app answers it with "Invalid host header". Never write the name into the repo. `kickstart` doesn't reread the plist; after changing it, use `launchctl bootout` and `bootstrap`.
+- **`PFM_BILLIT_KEYCHAIN`** (in the mini's plist, `service/account`) names the Keychain entry with the Billit API key, possibly another app's. Without it "Fetch transactions" isn't shown. Never write its value or the key into the repo, a log or a card.
 - **Start the app by hand** (tests, demo) with absolute paths, because a relative `.venv/bin/python` fails from `frontend/`:
   `cd <repo> && env -u PFM_HOME PFM_BACKUP_DIR=<backup folder> PYTHONPATH=<repo>/backend <repo>/.venv/bin/python -m pfm`
   It serves `http://127.0.0.1:8000`. On start, `initialize` migrates the schema, after a "before upgrade" backup when needed.
@@ -40,6 +41,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `core/revolut.py`: Revolut, keyed as `REVOLUT-CURRENT-EUR`.
   - `core/card_exports.py`: KBC card CSVs and Belfius PDFs.
   - `core/imports.py`: staging, committing and undoing imports, accounts, and the accounts overview with its balance check (`_balance_checks`).
+  - `core/billit.py`: the read-only client for Billit (GET, two paths) and the mapping to KBC-shaped rows. `stage_fetched` in `core/imports.py` stages what is new; `scripts/billit_trial.py` compares Billit with exports.
   - `core/source_files.py`: copies of imported files, in the backup folder. A failed copy is never fatal.
 - **`core/statements.py`:** card statements and `refresh_card_settlements`. `statement_rows` replays its carried-credit logic for display; keep the two in sync.
 - **`core/child_support.py`:** child support: payees and their bases, the health index (Statbel's figures, downloaded only on the owner's click, or typed in by hand), the monthly indexed schedule with actuals, and the indexed amounts a linked recurring item pays in the forecast.
@@ -107,6 +109,9 @@ A local-only personal finance manager: it imports bank and card exports, categor
 - **Balances:**
   - **Chain order:** within one export, file order is the bank's running-balance order, and `row_number` only compares within an import. Order rows with `CHAIN_ROWS_SQL` and `CHAIN_ORDER_SQL`, never by date and `row_number` alone.
   - **By booking date:** a day's closing balance is the opening balance plus everything booked up to that day, so month balances agree with the year table.
+- **Fetched transactions** have the fingerprint `billit:<id>` and value dates only.
+  - **Same payment:** an export's row and a fetched transaction are the same when value date and amount match, counted one by one. An export takes them over in place (`_take_over`: same id, note and manual category) and moves them to its own import.
+  - **Balances** are derived: `_chain_fetched_balances` continues from the last export after every commit and undo, and `CHAIN_ORDER_SQL` puts them after all export rows.
 - **Card statements** replace the settlement that paid them (`replaced_by_statement_id`).
 - **Soft delete:** removed transactions get `deleted_at`. Statement totals still count them.
 - **Notes and follow-ups** never change a category or a total. Undo import hard-deletes them, hence its warning.
@@ -151,7 +156,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - Never put real names, IBANs, card or reference numbers, places, merchants or amounts from the user's data into code, tests, docs or commit messages. Use made-up values.
   - Never commit local paths or the backup folder.
 - **Categorization:** keep the entities' data and rules separate. Ask before adding automatic classifications for ambiguous transactions. Never reapply rules without explicit confirmation.
-- **Privacy:** keep the app local-only, with no external services. The one exception is the Statbel health-index download in `core/child_support.py`: it runs only when the owner clicks "Update health index" and sends no data of the owner's.
+- **Privacy:** keep the app local-only, with no external services, with two exceptions that run only on the owner's click. The Statbel health-index download in `core/child_support.py` ("Update health index") sends no data of the owner's. Billit in `core/billit.py` ("Fetch transactions", approved 29 Dec 2026) only reads, and sends nothing but the API key, the company number and a start date.
 - **Docs:** after behavior changes, update the user docs.
   - **README.md:** a short overview.
   - **docs/REQUIREMENTS.md:** behavior rules and defaults.

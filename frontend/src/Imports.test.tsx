@@ -151,3 +151,32 @@ describe("undoImport", () => {
     expect(await confirmText(undefined)).not.toContain("follow-ups");
   });
 });
+
+describe("fetchTransactions", () => {
+  const found = { account_label: "KBC", masked_iban: "•••• 0001", new_count: 0, left_out: 0, exported_until: "2026-05-08" };
+  const start = async (result: unknown) => {
+    const callbacks = { onImported: vi.fn(async () => {}), onUndone: vi.fn(async () => {}), onError: vi.fn(), onNotice: vi.fn() };
+    apiMock.mockResolvedValue(result);
+    const hook = renderHook(() => useImportFlow(callbacks));
+    await act(() => hook.result.current.fetchTransactions());
+    return { hook, ...callbacks };
+  };
+
+  it("previews what was fetched under the account's own entity", async () => {
+    const preview = { token: "t", account_label: "KBC", masked_iban: "•••• 0001", account_type: "business", fetched: true } as ImportPreview;
+    const { hook } = await start({ previews: [preview], accounts: [{ ...found, new_count: 2 }] });
+    expect(apiMock).toHaveBeenCalledWith("/api/import/billit", { method: "POST" });
+    expect(hook.result.current.previews).toEqual([preview]);
+    expect(hook.result.current.importTypeOf(preview)).toBe("business");
+  });
+
+  it("says when there is nothing new", async () => {
+    const { onNotice } = await start({ previews: [], accounts: [found] });
+    expect(onNotice).toHaveBeenLastCalledWith("Billit has no new transactions for KBC •••• 0001.");
+  });
+
+  it("reports transactions that were left out", async () => {
+    const { onError } = await start({ previews: [], accounts: [{ ...found, left_out: 2 }] });
+    expect(onError).toHaveBeenLastCalledWith("Could not fetch transactions");
+  });
+});

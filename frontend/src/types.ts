@@ -195,6 +195,13 @@ export type ImportPreview = {
   balances_deferred?: boolean;
   /** ISO date of the newest transaction (absent on an older server). */
   last_date?: string;
+  /** Fetched from Billit instead of read from a file. */
+  fetched?: boolean;
+};
+/** What a fetch from Billit staged, and per account what it found. */
+export type FetchResult = {
+  previews: ImportPreview[];
+  accounts: { account_label: string; masked_iban: string; new_count: number; left_out: number; exported_until: string }[];
 };
 /** Other transactions with the same merchant and kind, and the category they most often have. */
 export type SimilarTransactions = {

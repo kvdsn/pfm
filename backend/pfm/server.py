@@ -525,6 +525,18 @@ def create_app(database_path: Optional[Path] = None, frontend_dist: Path = FRONT
                 raise too_large
         return core.stage_import(database_path, filename, bytes(content), staging)
 
+    @app.get("/api/import/billit")
+    def get_billit() -> dict[str, bool]:
+        """Whether fetching from Billit is set up; asks Billit nothing."""
+        return {"available": core.billit_is_configured()}
+
+    @app.post("/api/import/billit")
+    def fetch_from_billit() -> dict[str, Any]:
+        """Fetch and stage new transactions; nothing is stored until each preview is committed."""
+        if not core.billit_is_configured():
+            raise HTTPException(status_code=409, detail="Fetching from Billit isn't set up on this computer.")
+        return core.stage_fetched(database_path, staging)
+
     @app.post("/api/import/{token}/commit")
     def import_commit(token: str, payload: ImportCommit) -> dict[str, Any]:
         try:

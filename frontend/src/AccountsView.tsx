@@ -220,6 +220,7 @@ export function AccountsView({
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reloads, setReloads] = useState(0);
+  const [canFetch, setCanFetch] = useState(false);
   const tableBody = useRef<HTMLTableSectionElement>(null);
   // Committing or cancelling previews changes the imports, so the list reloads when the previews do.
   const previewCount = flow.previews.length;
@@ -245,6 +246,15 @@ export function AccountsView({
     return () => { current = false; };
   }, [previewCount, reloads]);
 
+  // Without an answer the button just stays away: importing files always works.
+  useEffect(() => {
+    let current = true;
+    api<{ available?: boolean }>("/api/import/billit")
+      .then((state) => { if (current) setCanFetch(state?.available === true); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, []);
+
   const groups = ACCOUNT_TYPES
     .map((kind) => ({ kind, items: (accounts ?? []).filter((account) => account.account_type === kind) }))
     .filter((group) => group.items.length);
@@ -265,6 +275,9 @@ export function AccountsView({
         <div className="section-heading">
           <div><h3>Accounts and cards <span className="count">{accounts?.length ?? 0}</span></h3></div>
           <div className="transaction-filters">
+            {canFetch && (
+              <button className="btn" disabled={flow.busy} onClick={() => void flow.fetchTransactions()}>Fetch transactions</button>
+            )}
             <ImportFileInput className="btn primary choose-file" disabled={flow.busy} onFiles={(files) => void flow.previewFiles(files)}>
               <span>{flow.busy ? "Working…" : "Import files"}</span>
             </ImportFileInput>

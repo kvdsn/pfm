@@ -5,7 +5,6 @@ import unittest
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "billit_trial.py"
 spec = importlib.util.spec_from_file_location("billit_trial", SCRIPT)
@@ -40,8 +39,6 @@ class BillitTrialTests(unittest.TestCase):
         self.assertEqual(trial.billit_entry(item(4, "12.35")).cents, -1235)
         self.assertEqual(trial.billit_entry(item(4, "12.35", "Credit")).cents, 1235)
         self.assertIn("MEMO TEST", trial.billit_entry(item(4, "12.35", Note="MEMO TEST")).text)
-        with self.assertRaises(trial.TrialError):
-            trial.billit_entry(item(4, "12.35", "Other"))
 
     def test_overlapping_exports_count_once_but_equal_payments_stay(self):
         rows = [csv_row("06", "-2,00", "COFFEE TEST"), csv_row("06", "-2,00", "COFFEE TEST")]
@@ -82,38 +79,6 @@ class BillitTrialTests(unittest.TestCase):
 
     def test_reports_an_account_billit_does_not_have(self):
         self.assertIn("no transactions", "\n".join(trial.compare([entry(1, -100)], [])))
-
-    def test_fetch_reads_every_page_also_when_the_server_caps_them(self):
-        stored = [item(4, "1.00", number=n) for n in range(120)]
-        asked = []
-
-        def get(url):
-            query = parse_qs(urlparse(url).query)
-            asked.append(query)
-            skip = int(query["$skip"][0])
-            return {"Items": stored[skip:skip + 50]}
-
-        self.assertEqual(trial.fetch_transactions(get, date(2026, 5, 1)), stored)
-        self.assertEqual(asked[0]["$filter"], ["ValueDate ge DateTime'2026-05-01'"])
-
-    def test_the_key_never_goes_to_another_address(self):
-        with self.assertRaises(trial.TrialError):
-            trial.billit_get("made-up-key")("https://example.com/v1/x")
-        self.assertIsNone(trial._NoRedirects().redirect_request(None, None, 302, "", {}, "https://example.com"))
-
-    def test_keychain_entry_is_the_key_or_a_login(self):
-        self.assertEqual(trial.parse_login("made-up-key"), ("made-up-key", None))
-        self.assertEqual(trial.parse_login('{"key": "made-up-key", "party": "12"}'), ("made-up-key", 12))
-        with self.assertRaises(trial.TrialError) as caught:
-            trial.parse_login('{"secret": "made-up-key"}')
-        self.assertNotIn("made-up-key", str(caught.exception))
-
-    def test_company_must_be_chosen_when_there_are_several(self):
-        two = {"Companies": [{"PartyID": 1}, {"PartyID": 2}]}
-        with self.assertRaises(trial.TrialError):
-            trial.choose_party(two, None)
-        self.assertEqual(trial.choose_party(two, 2), 2)
-        self.assertEqual(trial.choose_party({"Companies": [{"PartyID": 7}]}, None), 7)
 
 
 if __name__ == "__main__":

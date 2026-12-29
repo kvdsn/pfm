@@ -245,3 +245,24 @@ describe("AccountsView", () => {
     expect(text).toContain("1 transaction has no balance to check");
   });
 });
+
+describe("Fetch transactions", () => {
+  it("shows only when fetching is set up, and starts a fetch", async () => {
+    apiMock.mockImplementation(async (url: string) =>
+      url === "/api/import/billit" ? { available: true } : url.endsWith("/statements") ? [] : accounts);
+    const fetchTransactions = vi.fn();
+    renderView({ fetchTransactions } as Partial<ImportFlow>);
+    fireEvent.click(await screen.findByRole("button", { name: "Fetch transactions" }));
+    expect(fetchTransactions).toHaveBeenCalled();
+  });
+
+  it("stays away when the server can't tell", async () => {
+    apiMock.mockImplementation(async (url: string) => {
+      if (url === "/api/import/billit") throw new Error("no");
+      return url.endsWith("/statements") ? [] : accounts;
+    });
+    renderView();
+    await screen.findAllByText("1,234.50", { exact: false }).catch(() => undefined);
+    expect(screen.queryByRole("button", { name: "Fetch transactions" })).toBeNull();
+  });
+});
