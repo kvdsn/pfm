@@ -85,10 +85,26 @@ class BillitDocumentsTests(unittest.TestCase):
         refund = payment(1, "2026-10-25", 1499, "SOFTWARE TEST")
         self.assertEqual(found([refund], [order(11, "2026-10-20", 14.99, "Software Test")]), {})
         self.assertEqual(found([refund], [order(11, "2026-10-20", -14.99, "Software Test", OrderType="CreditNote")]), {1: (11, True)})
+        self.assertEqual(found([refund], [order(11, "2026-10-20", -14.99, "Software Test")]), {1: (11, True)})
         income = payment(2, "2026-10-29", 500000, "CLIENT TEST")
         self.assertEqual(found([income], [order(12, "2026-10-01", 5000, "Client Test", OrderDirection="Income")]), {2: (12, True)})
         self.assertIsNone(docs.document(order(13, "2026-10-01", 5, "X", OrderType="Offer")))
         self.assertIsNone(docs.document(order(14, "2026-10-01", 5, "X", Currency="USD")))
+
+    def test_equal_subscriptions_with_an_invoice_of_the_same_days_are_certain(self):
+        payments = [payment(n, f"2026-{m}-18", -900, "SOFTWARE TEST") for n, m in ((1, 10), (2, 11))]
+        orders = [order(10 + n, f"2026-{m}-17", 9, "Software Test") for n, m in ((1, 10), (2, 11))]
+        self.assertEqual(found(payments, orders), {1: (11, True), 2: (12, True)})
+
+    def test_several_invoices_of_one_order_make_one_payment(self):
+        bought = payment(1, "2026-12-01", -7000, "MARKET TEST 111-2223334-5556667")
+        parts = [order(11, "2026-11-27", 66, "Market Test", Reference="111-2223334-5556667"), order(12, "2026-11-27", 4, "Seller", Reference="111-2223334-5556667")]
+        whole = docs.match([bought], [docs.document(o) for o in parts])
+        self.assertEqual([(m.document.parts, m.sure) for m in whole], [((11, 12), True)])
+        text = "\n".join(docs.report(START, END, [bought], [docs.document(o) for o in parts], 0, []))
+        self.assertIn("1 with a document, 0 without", text)
+        self.assertTrue(text.endswith("WITHOUT A PAYMENT ON THIS ACCOUNT"))
+        self.assertEqual(found([bought], parts[:1]), {})  # a part alone doesn't cover it
 
     def test_an_own_transfer_or_a_far_date_is_no_match_on_amount_alone(self):
         orders = [order(11, "2026-10-01", 50, "Shop")]

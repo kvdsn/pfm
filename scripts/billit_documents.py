@@ -17,7 +17,7 @@ import re
 import sqlite3
 import sys
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -62,8 +62,10 @@ class Document:
     supplier: str
     number: str
     reference: str
+    order: str = ""  # a shop's order number, when Billit has it
     paid_day: Optional[date] = None
     paid: bool = False
+    parts: tuple[int, ...] = ()  # the documents it stands for, when one payment settled several
 
 
 @dataclass(frozen=True)
@@ -140,17 +142,19 @@ def document(order: dict[str, Any]) -> Optional[Document]:
     if not day or not ("invoice" in kind or "credit" in kind) or str(order.get("Currency") or "EUR").upper() != "EUR":
         return None
     try:
-        cents = int((abs(Decimal(str(order["TotalIncl"]))) * 100).quantize(Decimal("1")))
+        cents = int((Decimal(str(order["TotalIncl"])) * 100).quantize(Decimal("1")))
     except (KeyError, InvalidOperation):
         return None
-    out = (order.get("OrderDirection") == "Cost") != ("credit" in kind)
+    if "credit" in kind:  # a refund; one entered by hand can also be an invoice with a negative amount
+        cents = -abs(cents)
     return Document(
         id=order["OrderID"],
         day=day,
-        cents=-cents if out else cents,
+        cents=-cents if order.get("OrderDirection") == "Cost" else cents,
         supplier=str((order.get("CounterParty") or {}).get("DisplayName") or "?"),
         number=str(order.get("OrderNumber") or ""),
         reference=str(order.get("PaymentReference") or ""),
+        order=str(order.get("Reference") or ""),
         paid_day=_day(order.get("PaidDate")),
         paid=bool(order.get("Paid")),
     )
@@ -164,15 +168,20 @@ def _names(text: str) -> set[str]:
     return {word for word in re.findall(r"[^\W\d_]{4,}", text.upper())} - COMMON_WORDS
 
 
+def _in_text(reference: str, text: str) -> bool:
+    reference = _plain(reference)
+    return len(reference) >= 8 and bool(re.search(r"\d{5}", reference)) and reference in text
+
+
 NAMED, SUPPLIER, AMOUNT = range(3)  # how well a payment's text fits a document
 
 
 def evidence(payment: Payment, doc: Document) -> int:
     """Does the payment's text have this document's reference or number, only its supplier, or neither?"""
     text = _plain(payment.text)
-    reference, number = _plain(doc.reference), _plain(doc.number)
+    number = _plain(doc.number)
     # Billit sometimes has a sentence as the reference ("paid by direct debit"), which is never in a bank text.
-    if len(reference) >= 8 and re.search(r"\d{5}", reference) and reference in text:
+    if _in_text(doc.reference, text) or _in_text(doc.order, text):
         return NAMED
     if len(number) >= 5 and re.search(r"\d{4}", number) and number in text:
         return NAMED
@@ -217,11 +226,24 @@ def match(payments: Iterable[Payment], documents: Iterable[Document]) -> list[Ma
         )
 
     # Of equal monthly payments, one without its own invoice can take another month's. So with only the supplier to go
-    # by, it is certain when Billit says it was paid around that day, or when nothing else could fit.
+    # by, it is certain when it was paid around that day (so says Billit, or its own date), or when nothing else fits.
     pairs = [
-        Match(payment, doc, level == NAMED or level == SUPPLIER and (near[0] == 0 or alone(payment, doc)))
+        Match(payment, doc, level == NAMED or level == SUPPLIER and (
+            near[0] == 0 or near[0] == 1 and near[1] <= 3 or alone(payment, doc)
+        ))
         for level, near, _, _, payment, doc in chosen.values()
     ]
+    # A shop can send several invoices for one order: together they make the payment.
+    for payment in (p for p in payments if p.id not in chosen):
+        group = [d for d in documents if d.id not in used and _in_text(d.order, _plain(payment.text))]
+        if len(group) > 1 and sum(d.cents for d in group) == payment.cents:
+            used.update(d.id for d in group)
+            together = replace(
+                group[0], cents=payment.cents, supplier=" + ".join(d.supplier for d in group),
+                number=" + ".join(filter(None, (d.number for d in group))), paid=all(d.paid for d in group),
+                parts=tuple(d.id for d in group),
+            )
+            pairs.append(Match(payment, together, True))
     return sorted(pairs, key=lambda m: (m.payment.day, m.payment.id))
 
 
@@ -293,7 +315,7 @@ def report(start: date, end: date, payments: list[Payment], documents: list[Docu
             unpaid = "  (Billit still shows it as unpaid)" if not m.document.paid else ""
             lines.append(f"  {m.payment.day}  {money(m.payment.cents):>11}  {m.payment.name}  ->  "
                          f"{m.document.supplier} {m.document.number} of {m.document.day}{unpaid}")
-    used = {m.document.id for m in pairs}
+    used = {number for m in pairs for number in m.document.parts or (m.document.id,)}
     lines += ["", "DOCUMENTS OF THIS QUARTER WITHOUT A PAYMENT ON THIS ACCOUNT"]
     for d in sorted((d for d in documents if start <= d.day <= end and d.id not in used), key=lambda d: d.day):
         lines.append(f"  {d.day}  {money(d.cents):>11}  {d.supplier} {d.number}".rstrip())
