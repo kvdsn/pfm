@@ -64,6 +64,18 @@ class BillitDocumentsTests(unittest.TestCase):
         self.assertEqual(found(payments, orders), {1: (11, True), 2: (12, True), 3: (13, True)})
         self.assertEqual(found(payments, orders[:2]), {1: (11, True), 2: (12, True)})
 
+    def test_an_unpaid_invoice_goes_to_its_own_month_not_to_the_one_near_its_due_date(self):
+        payments = [payment(n, f"2026-{m}-16", -4400, "PHONECO TEST") for n, m in ((1, 10), (2, 11), (3, 12))]
+        october = order(11, "2026-10-06", 44, "Phoneco", ExpiryDate="2026-11-15")
+        self.assertEqual(found(payments, [october]), {1: (11, False)})  # it could be another month's, so it is to check
+        self.assertEqual(found(payments, [{**october, "PaidDate": "2026-10-16"}]), {1: (11, True)})
+        self.assertEqual(found(payments[:1], [october]), {1: (11, True)})
+
+    def test_a_client_who_pays_just_before_the_next_invoice(self):
+        payments = [payment(1, "2026-10-29", 500000, "CLIENT TEST"), payment(2, "2026-11-30", 500000, "CLIENT TEST")]
+        orders = [order(n, day, 5000, "Client Test", OrderDirection="Income") for n, day in ((11, "2026-10-01"), (12, "2026-11-01"), (13, "2026-12-01"))]
+        self.assertEqual(found(payments, orders), {1: (11, True), 2: (12, True)})
+
     def test_direction_credit_notes_and_what_is_no_invoice(self):
         refund = payment(1, "2026-10-25", 1499, "SOFTWARE TEST")
         self.assertEqual(found([refund], [order(11, "2026-10-20", 14.99, "Software Test")]), {})
@@ -118,6 +130,12 @@ class BillitDocumentsTests(unittest.TestCase):
         ours = [payment(1, "2026-10-01", -500, "P")]
         items = [item("2026-10-01", "5.00"), item("2026-10-01", "5.00"), item("2026-12-31", "6.00"), item("2027-01-01", "7.00")]
         self.assertEqual(docs.not_in_finance(ours, items, IBAN, START, END), ["2026-12-31  -6.00  P"])
+
+    def test_a_payment_booked_after_the_quarter_is_not_lacking_and_not_counted(self):
+        late = docs.Payment(1, date(2027, 1, 2), date(2026, 12, 30), -500, "P", "P", "Costs", False, "P")
+        item = {"IBAN": IBAN, "ValueDate": "2026-12-30T00:00:00", "TotalAmount": "5.00", "TransactionType": "Debet"}
+        self.assertEqual(docs.not_in_finance([late], [item], IBAN, START, END), [])
+        self.assertIn("0 transactions", docs.report(START, END, [late], [], 0, [])[0])
 
     def test_reads_the_business_account_only_and_cannot_write(self):
         with tempfile.TemporaryDirectory() as folder:

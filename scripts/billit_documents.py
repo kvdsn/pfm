@@ -17,7 +17,7 @@ import re
 import sqlite3
 import sys
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -62,7 +62,7 @@ class Document:
     supplier: str
     number: str
     reference: str
-    days: tuple[date, ...] = field(default=())  # its date, due date and the day Billit says it was paid
+    paid_day: Optional[date] = None
     paid: bool = False
 
 
@@ -70,7 +70,7 @@ class Document:
 class Match:
     payment: Payment
     document: Document
-    sure: bool  # a reference, number or name agrees; otherwise only the amount and the date
+    sure: bool  # the text names this document, or its supplier and no other payment could claim it
 
 
 def quarter(text: Optional[str], today: date) -> tuple[date, date]:
@@ -144,7 +144,6 @@ def document(order: dict[str, Any]) -> Optional[Document]:
     except (KeyError, InvalidOperation):
         return None
     out = (order.get("OrderDirection") == "Cost") != ("credit" in kind)
-    dates = (day, _day(order.get("ExpiryDate")), _day(order.get("PaidDate")))
     return Document(
         id=order["OrderID"],
         day=day,
@@ -152,7 +151,7 @@ def document(order: dict[str, Any]) -> Optional[Document]:
         supplier=str((order.get("CounterParty") or {}).get("DisplayName") or "?"),
         number=str(order.get("OrderNumber") or ""),
         reference=str(order.get("PaymentReference") or ""),
-        days=tuple(d for d in dates if d),
+        paid_day=_day(order.get("PaidDate")),
         paid=bool(order.get("Paid")),
     )
 
@@ -165,16 +164,28 @@ def _names(text: str) -> set[str]:
     return {word for word in re.findall(r"[^\W\d_]{4,}", text.upper())} - COMMON_WORDS
 
 
-def same(payment: Payment, doc: Document) -> bool:
-    """Does the payment's text name this document, or its supplier?"""
+NAMED, SUPPLIER, AMOUNT = range(3)  # how well a payment's text fits a document
+
+
+def evidence(payment: Payment, doc: Document) -> int:
+    """Does the payment's text have this document's reference or number, only its supplier, or neither?"""
     text = _plain(payment.text)
     reference, number = _plain(doc.reference), _plain(doc.number)
     # Billit sometimes has a sentence as the reference ("paid by direct debit"), which is never in a bank text.
     if len(reference) >= 8 and re.search(r"\d{5}", reference) and reference in text:
-        return True
+        return NAMED
     if len(number) >= 5 and re.search(r"\d{4}", number) and number in text:
-        return True
-    return bool(_names(doc.supplier) & _names(payment.text))
+        return NAMED
+    return SUPPLIER if _names(doc.supplier) & _names(payment.text) else AMOUNT
+
+
+def nearness(payment: Payment, doc: Document) -> tuple[int, int]:
+    """Best on the day Billit says it was paid, then soonest after the document's date, then before it.
+
+    The due date doesn't count: of a monthly invoice it can be nearer to next month's payment."""
+    if doc.paid_day and abs(payment.day - doc.paid_day) <= timedelta(days=5):
+        return 0, abs((payment.day - doc.paid_day).days)
+    return 1 if payment.day >= doc.day else 2, abs((payment.day - doc.day).days)
 
 
 def match(payments: Iterable[Payment], documents: Iterable[Document]) -> list[Match]:
@@ -185,17 +196,22 @@ def match(payments: Iterable[Payment], documents: Iterable[Document]) -> list[Ma
         for doc in documents:
             if doc.cents != payment.cents or not -AFTER <= payment.day - doc.day <= BEFORE:
                 continue
-            sure = same(payment, doc)
-            if not sure and (payment.transfer or abs(payment.day - doc.day) > CLOSE):
+            level = evidence(payment, doc)
+            if level == AMOUNT and (payment.transfer or abs(payment.day - doc.day) > CLOSE):
                 continue
-            apart = min(abs((payment.day - day).days) for day in doc.days)
-            candidates.append((not sure, apart, payment.id, doc.id, Match(payment, doc, sure)))
-    pairs, paid, used = [], set(), set()
-    for *_, payment_id, doc_id, found in sorted(candidates, key=lambda c: c[:4]):
-        if payment_id not in paid and doc_id not in used:
-            paid.add(payment_id)
-            used.add(doc_id)
-            pairs.append(found)
+            candidates.append((level, nearness(payment, doc), payment.id, doc.id, payment, doc))
+    chosen: dict[int, tuple] = {}
+    used: set[int] = set()
+    for candidate in sorted(candidates, key=lambda c: c[:4]):
+        if candidate[2] not in chosen and candidate[3] not in used:
+            chosen[candidate[2]] = candidate
+            used.add(candidate[3])
+    # With only the supplier to go by, an equal payment that stays without a document may be the one this belongs to.
+    contested = {c[3] for c in candidates if c[0] <= SUPPLIER and c[2] not in chosen}
+    pairs = [
+        Match(payment, doc, level == NAMED or level == SUPPLIER and (near[0] == 0 or doc_id not in contested))
+        for level, near, _, doc_id, payment, doc in chosen.values()
+    ]
     return sorted(pairs, key=lambda m: (m.payment.day, m.payment.id))
 
 
@@ -260,7 +276,7 @@ def report(start: date, end: date, payments: list[Payment], documents: list[Docu
         had = sum(q.id in by_payment for q in earlier)
         lines.append(f"  {p.day}  {money(p.cents):>11}  {p.name}  [{'transfer' if p.transfer else p.category}]"
                      f"  earlier: {had} of {len(earlier)}")
-    for title, sure in (("WITH A DOCUMENT", True), ("SAME AMOUNT AND ABOUT THE SAME DATE ONLY: check these", False)):
+    for title, sure in (("WITH A DOCUMENT", True), ("NOT CERTAIN (only the amount and date agree, or an equal payment has no document): check these", False)):
         lines += ["", title]
         for m in (m for m in found if m.sure is sure):
             unpaid = "  (Billit still shows it as unpaid)" if not m.document.paid else ""
@@ -291,7 +307,7 @@ def main() -> int:
     options = parser.parse_args()
     try:
         start, end = quarter(options.quarter, date.today())
-        iban, payments = load_payments(options.database or default_database_path(), options.bank, start - HISTORY, end)
+        iban, payments = load_payments(options.database or default_database_path(), options.bank, start - HISTORY, end + AFTER)  # a late booking
         key, party = billit.keychain_login(keychain_entry())
         party = party or billit.choose_party(billit.client(key)(billit.API + billit.PATHS[0]))
         items = billit.fetch_transactions(billit.client(key, party), start)
