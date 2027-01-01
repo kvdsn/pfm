@@ -24,14 +24,16 @@ const emptyExtra: ExtraDraft = { payeeId: "", label: "", price: "", count: "4", 
 const parseCount = (text: string) => (/^\d{1,2}$/.test(text.trim()) && Number(text) <= 31 ? Number(text) : null);
 
 /** One month's count of an extra, saved on Enter or when the field is left; empty goes back to the default. */
-function CountInput({ label, count, disabled, onSave }: {
-  label: string; count: number; disabled: boolean; onSave: (count: number | null) => void;
+function CountInput({ label, count, own, disabled, onSave }: {
+  label: string; count: number; own: boolean; disabled: boolean; onSave: (count: number | null) => void;
 }) {
   const [text, setText] = useState(String(count));
   const valid = text.trim() === "" || parseCount(text) !== null;
   const save = () => {
     if (!valid || text.trim() === String(count)) return;
-    onSave(text.trim() === "" ? null : parseCount(text));
+    if (text.trim() !== "") return onSave(parseCount(text));
+    setText(String(count));  // never blank while a number counts; the reload shows the default
+    if (own) onSave(null);
   };
   return (
     <input
@@ -186,10 +188,10 @@ export function ChildSupportSection({
     }, "Could not save the payee");
   };
   const deletePayee = (payee: ChildSupportPayee) => {
-    if (!window.confirm(`Delete payee “${payee.label}” and all its bases? Its amounts leave the forecast.`)) return;
+    if (!window.confirm(`Delete payee “${payee.label}” with all its bases, its extras and their numbers per month, also of past months? Its amounts leave the forecast.`)) return;
     return run(async () => {
       await api(`/api/child-support/payees/${payee.id}`, { method: "DELETE" });
-      onNotice("Removed the payee, and its bases with it.");
+      onNotice("Deleted the payee, with its bases and extras.");
     }, "Could not remove the payee");
   };
 
@@ -611,6 +613,7 @@ export function ChildSupportSection({
                             key={entry.count}
                             label={`${extra.label} in ${monthLabel(month.month)}`}
                             count={entry.count}
+                            own={entry.own}
                             disabled={busy}
                             onSave={(count) => void saveCount(extra, month.month, count)}
                           />

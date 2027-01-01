@@ -163,6 +163,11 @@ describe("ChildSupportSection", () => {
     fireEvent.change(count, { target: { value: "x" } });
     fireEvent.blur(count);
     expect(calls("PUT")).toHaveLength(0);
+    // Emptied while the default counts: the number in force comes back, and nothing is saved.
+    fireEvent.change(count, { target: { value: "" } });
+    fireEvent.blur(count);
+    expect(count).toHaveValue("4");
+    expect(calls("PUT")).toHaveLength(0);
     fireEvent.change(count, { target: { value: "5" } });
     fireEvent.blur(count);
     await waitFor(() => expect(calls("PUT")).toEqual([["/api/child-support/extras/7/counts/2026-10", { method: "PUT", json: { count: 5 } }]]));
@@ -175,6 +180,18 @@ describe("ChildSupportSection", () => {
     await waitFor(() => expect(calls("POST")).toContainEqual(["/api/child-support/extras", {
       method: "POST", json: { payee_id: 1, label: "Judo", price: "12,50", default_count: 4, start_month: "2026-11" },
     }]));
+  });
+
+  it("goes back to the default when a month's own number is emptied", async () => {
+    data.extras = [{ id: 7, payee_id: 1, label: "Swimming", price: "10.00", default_count: 4, start_month: "2026-10", end_month: null }];
+    data.months = [month({
+      rows: [{ payee_id: 1, amount: 27000, base_id: 5, indexed: 25000, extras: [{ extra_id: 7, count: 2, own: true, amount: 2000 }], index_month: "2026-09", state: "ok", missing_month: null }],
+    })];
+    await renderSection();
+    const count = screen.getByLabelText("Swimming in Oct 2026");
+    fireEvent.change(count, { target: { value: "" } });
+    fireEvent.blur(count);
+    await waitFor(() => expect(calls("PUT")).toEqual([["/api/child-support/extras/7/counts/2026-10", { method: "PUT", json: { count: null } }]]));
   });
 
   it("sets a new base for every payee in one call, and explains what is missing", async () => {
