@@ -1,8 +1,9 @@
 """Child support: what the owner pays each month, indexed to the Belgian health index.
 
-The agreement indexes yearly, but the owner indexes every month: the amount for a month is the
-base amount times the health index of the month before (the latest published when the payment is
-made) over the base's reference index, rounded to the cent. Statbel's figures are downloaded only
+Each base is indexed every 1, 3, 6 or 12 months, counted from its start month, and the amount stays
+the same in between. At an indexation the amount is the base amount times the health index of the
+month before (the latest published when the payment is made) over the base's reference index,
+rounded to the cent. Statbel's figures are downloaded only
 when the owner clicks for them; nothing of the owner's is sent along, and a figure can always be
 typed in by hand instead.
 """
@@ -34,6 +35,7 @@ USER_AGENT = "Mozilla/5.0 (personal finance manager; health index update)"
 BASE_YEAR = "2013"  # the health index figures used are base 2013 = 100
 MISSING = "."  # Statbel marks a figure that isn't there with a dot
 MONTH_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+INDEX_INTERVALS = (1, 3, 6, 12)  # months between indexations a base can have
 ACTUAL_FLAG_CENTS = 100  # a difference of a euro or more between paid and expected is flagged
 
 
@@ -356,7 +358,7 @@ def _base_dict(row: sqlite3.Row, labels: dict[int, str]) -> dict[str, Any]:
     return {
         "id": row["id"], "payee_id": row["payee_id"], "label": labels.get(row["payee_id"], ""),
         "start_month": row["start_month"], "amount": format_money(row["amount_cents"]),
-        "reference_month": row["reference_month"], "note": row["note"],
+        "reference_month": row["reference_month"], "index_every": row["index_every"], "note": row["note"],
     }
 
 
@@ -373,13 +375,16 @@ def _payees_and_bases(
 
 def add_base(
     database_path: Path, start_month: str, amounts: dict[int, Union[str, int, float]],
-    reference_month: Optional[str] = None, note: str = "",
+    reference_month: Optional[str] = None, note: str = "", index_every: int = 1,
 ) -> list[dict[str, Any]]:
     """Set a new base for several payees in one call: the same start month, an amount per payee.
 
     The reference index month defaults to the month before the start month. Earlier bases stay as
-    history: the latest base whose start month has begun applies.
+    history: the latest base whose start month has begun applies. `index_every` is the number of months
+    between indexations, counted from the start month.
     """
+    if index_every not in INDEX_INTERVALS:
+        raise ValueError("Index the base every 1, 3, 6 or 12 months")
     _require_month(start_month, "Start month")
     reference = _require_month(reference_month, "Reference month") if reference_month else previous_month(start_month)
     if not amounts:
@@ -399,10 +404,11 @@ def add_base(
         for row, cents in parsed:
             cursor = db.execute(
                 """
-                INSERT INTO child_support_bases(payee_id, start_month, amount_cents, reference_month, note, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO child_support_bases(
+                    payee_id, start_month, amount_cents, reference_month, index_every, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (row["id"], start_month, cents, reference, note or "", stamp),
+                (row["id"], start_month, cents, reference, index_every, note or "", stamp),
             )
             created.append(db.execute("SELECT * FROM child_support_bases WHERE id = ?", (cursor.lastrowid,)).fetchone())
         labels = {payee["id"]: payee["label"] for payee in _payees_and_bases(db)[0]}
@@ -429,19 +435,26 @@ def _base_in_force(bases: list[dict[str, Any]], number: int) -> Optional[dict[st
     return in_force[-1] if in_force else None
 
 
+def _index_month(base: dict[str, Any], number: int) -> str:
+    """The month whose index applies to month `number`: the one before the base's latest indexation."""
+    since_indexation = (number - month_number(base["start_month"])) % base["index_every"]
+    return month_key(number - since_indexation - 1)
+
+
 def _payee_month(payee: dict[str, Any], bases: dict[int, list[dict[str, Any]]], number: int,
-                 figure: Optional[float], values: dict[str, float]) -> dict[str, Any]:
+                 values: dict[str, float], trend: Optional[float]) -> dict[str, Any]:
     """One payee's row of a schedule month: the base in force and the indexed amount in cents."""
     row: dict[str, Any] = {
-        "payee_id": payee["id"], "amount": None, "base_id": None,
+        "payee_id": payee["id"], "amount": None, "base_id": None, "index_month": None,
         "state": "no_base", "missing_month": None,
     }
     base = _base_in_force(bases.get(payee["id"], []), number)
     if base is None:
         return row
-    row["base_id"] = base["id"]
+    row["base_id"], row["index_month"] = base["id"], _index_month(base, number)
+    figure, _ = _index_for(values, trend, row["index_month"])
     if figure is None:
-        row["state"], row["missing_month"] = "index_missing", month_key(number - 1)
+        row["state"], row["missing_month"] = "index_missing", row["index_month"]
         return row
     reference = base["reference_month"]
     if reference not in values:
@@ -453,16 +466,18 @@ def _payee_month(payee: dict[str, Any], bases: dict[int, list[dict[str, Any]]], 
 
 def monthly_schedule(db: sqlite3.Connection, start: str, end: str) -> tuple[list[dict[str, Any]], Optional[float], str]:
     """The months from `start` to `end`: the health index used and, per payee, the base in force and
-    the amount in cents. Returns the rows, the trend used for estimates and 'index_missing' when no
+    the amount in cents. A month's own index is the one its payees share, or the month before's when they
+    differ or none has a base. Returns the rows, the trend used for estimates and 'index_missing' when no
     index figure is known at all."""
     payees, bases = _payees_and_bases(db)
     values = _index_values(db)
     trend = _trend(values)
     months: list[dict[str, Any]] = []
     for number in range(month_number(start), month_number(end) + 1):
-        index_month = month_key(number - 1)
+        rows = [_payee_month(payee, bases, number, values, trend) for payee in payees]
+        used = {row["index_month"] for row in rows if row["index_month"] is not None}
+        index_month = used.pop() if len(used) == 1 else month_key(number - 1)
         figure, estimated = _index_for(values, trend, index_month)
-        rows = [_payee_month(payee, bases, number, figure, values) for payee in payees]
         amounts = [row["amount"] for row in rows if row["amount"] is not None]
         months.append({
             "month": month_key(number), "index_month": index_month, "index": figure,
@@ -608,9 +623,11 @@ def forecast_amounts(db: sqlite3.Connection, last_month: str) -> dict[int, dict[
         entry = result.setdefault(payee["recurring_item_id"], {"start": first, "amounts": {}})
         entry["start"] = min(entry["start"], first)
         for number in range(first, month_number(last_month) + 1):
-            figure, _ = _index_for(values, trend, month_key(number - 1))
             base = _base_in_force(rows, number)
-            if base is None or figure is None or base["reference_month"] not in values:
+            if base is None or base["reference_month"] not in values:
+                continue
+            figure, _ = _index_for(values, trend, _index_month(base, number))
+            if figure is None:
                 continue
             cents = -_indexed_cents(base["amount_cents"], figure, values[base["reference_month"]])
             entry["amounts"][number] = entry["amounts"].get(number, 0) + cents

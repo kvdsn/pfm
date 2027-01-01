@@ -20,14 +20,14 @@ const payees: ChildSupport["payees"] = [
   { id: 2, label: "Common account", recurring_item_id: null, linked: null },
 ];
 const bases: ChildSupport["bases"] = [
-  { id: 5, payee_id: 1, label: "Co-parent", start_month: "2026-01", amount: "250.00", reference_month: "2025-12", note: "" },
-  { id: 6, payee_id: 2, label: "Common account", start_month: "2026-01", amount: "120.00", reference_month: "2025-12", note: "" },
+  { id: 5, payee_id: 1, label: "Co-parent", start_month: "2026-01", amount: "250.00", reference_month: "2025-12", index_every: 1, note: "" },
+  { id: 6, payee_id: 2, label: "Common account", start_month: "2026-01", amount: "120.00", reference_month: "2025-12", index_every: 1, note: "" },
 ];
 const month = (overrides: Partial<ChildSupport["months"][number]>): ChildSupport["months"][number] => ({
   month: "2026-10", index_month: "2026-09", index: 114.5, estimated: false,
   rows: [
-    { payee_id: 1, amount: 25000, base_id: 5, state: "ok", missing_month: null },
-    { payee_id: 2, amount: 12000, base_id: 6, state: "ok", missing_month: null },
+    { payee_id: 1, amount: 25000, base_id: 5, index_month: null, state: "ok", missing_month: null },
+    { payee_id: 2, amount: 12000, base_id: 6, index_month: null, state: "ok", missing_month: null },
   ],
   total: 37000,
   actual: [{ payee_id: 1, expected: "250.00", actual: "0.00", difference: "-250.00", flag: "unpaid" }],
@@ -52,8 +52,8 @@ beforeEach(() => {
       month({
         month: "2026-11", index_month: "2026-10", index: 115.03, estimated: true, actual: null,
         rows: [
-          { payee_id: 1, amount: 25100, base_id: 5, state: "ok", missing_month: null },
-          { payee_id: 2, amount: 12057, base_id: 6, state: "ok", missing_month: null },
+          { payee_id: 1, amount: 25100, base_id: 5, index_month: null, state: "ok", missing_month: null },
+          { payee_id: 2, amount: 12057, base_id: 6, index_month: null, state: "ok", missing_month: null },
         ],
         total: 37157,
       }),
@@ -139,6 +139,19 @@ describe("ChildSupportSection", () => {
     expect(props.onNotice).toHaveBeenCalledWith("Added the payee.");
   });
 
+  it("names a payee's own index month when it differs from the month's", async () => {
+    data.months = [month({
+      rows: [
+        { payee_id: 1, amount: 25000, base_id: 5, index_month: "2026-09", state: "ok", missing_month: null },
+        { payee_id: 2, amount: 12000, base_id: 6, index_month: "2026-06", state: "ok", missing_month: null },
+      ],
+    })];
+    await renderSection();
+    const cells = within(screen.getByRole("table", { name: "Child support months" })).getAllByRole("cell");
+    expect(cells[2].textContent).not.toContain("index");
+    expect(cells[3]).toHaveTextContent("index Jun 2026");
+  });
+
   it("sets a new base for every payee in one call, and explains what is missing", async () => {
     await renderSection();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -148,11 +161,12 @@ describe("ChildSupportSection", () => {
     fireEvent.change(screen.getByLabelText("New base start month"), { target: { value: "2026-06" } });
     fireEvent.change(screen.getByLabelText("New base amount for Co-parent"), { target: { value: "260,00" } });
     fireEvent.change(screen.getByLabelText("New base amount for Common account"), { target: { value: "130,00" } });
+    fireEvent.change(screen.getByLabelText("New base indexed"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("New base note"), { target: { value: "Raise" } });
     fireEvent.click(screen.getByRole("button", { name: "Set new base" }));
     await waitFor(() => expect(calls("POST")).toContainEqual(["/api/child-support/bases", {
       method: "POST",
-      json: { start_month: "2026-06", note: "Raise", amounts: { "1": "260,00", "2": "130,00" } },
+      json: { start_month: "2026-06", index_every: 3, note: "Raise", amounts: { "1": "260,00", "2": "130,00" } },
     }]));
   });
 

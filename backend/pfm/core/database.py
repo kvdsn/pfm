@@ -215,6 +215,7 @@ CREATE TABLE IF NOT EXISTS child_support_bases (
     start_month TEXT NOT NULL,
     amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
     reference_month TEXT NOT NULL,
+    index_every INTEGER NOT NULL DEFAULT 1 CHECK(index_every IN (1, 3, 6, 12)),
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     UNIQUE(payee_id, start_month)
@@ -308,6 +309,10 @@ ADDED_COLUMNS = {
     "planned_items": {
         "dividend_group": "INTEGER",
         "transaction_id": "INTEGER REFERENCES transactions(id) ON DELETE SET NULL",
+    },
+    # How many months an indexed child support amount stays the same; bases saved before it are monthly.
+    "child_support_bases": {
+        "index_every": "INTEGER NOT NULL DEFAULT 1 CHECK(index_every IN (1, 3, 6, 12))",
     },
     # Days off that repeat every so many weeks (0: once), optionally until a date; existing rows happen once.
     "days_off": {

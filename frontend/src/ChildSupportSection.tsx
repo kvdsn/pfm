@@ -11,8 +11,11 @@ const figure = (value: number) => value.toFixed(2);
 /** The confirmed Personal recurring payments a payee can be linked to. */
 const confirmedItems = (items: RecurringItem[]) => items.filter((item): item is RecurringItem & { id: number } => item.id !== null && item.status === "confirmed");
 
-type BaseDraft = { start: string; reference: string; note: string; amounts: Record<number, string> };
-const emptyBase: BaseDraft = { start: "", reference: "", note: "", amounts: {} };
+/** How often a base can be indexed, in months. */
+const INTERVALS: Record<number, string> = { 1: "Every month", 3: "Every 3 months", 6: "Every 6 months", 12: "Every 12 months" };
+
+type BaseDraft = { start: string; reference: string; every: number; note: string; amounts: Record<number, string> };
+const emptyBase: BaseDraft = { start: "", reference: "", every: 1, note: "", amounts: {} };
 
 /** What one payee's cell of the monthly table says, and which month's figure is missing. */
 function amountText(row: ChildSupportMonth["rows"][number]): string {
@@ -174,6 +177,7 @@ export function ChildSupportSection({
         json: {
           start_month: newBase.start.trim(),
           ...(newBase.reference.trim() !== "" ? { reference_month: newBase.reference.trim() } : {}),
+          index_every: newBase.every,
           note: newBase.note.trim(),
           amounts,
         },
@@ -279,7 +283,7 @@ export function ChildSupportSection({
       ) : !data ? (
         <p className="muted small" aria-label="Loading child support">Loading the child support…</p>
       ) : editing ? (
-        <div className="recurring-form plan-form" aria-label="Edit child support">
+        <div className="recurring-form plan-form child-support-form" aria-label="Edit child support">
           <h5 className="plan-subheading">Payees</h5>
           <p className="muted small">Paid from Personal. Only a linked recurring payment feeds the forecast.</p>
           {payees.map((payee) => (
@@ -299,7 +303,7 @@ export function ChildSupportSection({
             <div className="table-scroll">
               <table className="rules-table plan-table" aria-label="Child support bases">
                 <thead>
-                  <tr><th>Payee</th><th>Start month</th><th className="numeric">Amount</th><th>Reference month</th><th>Note</th><th /></tr>
+                  <tr><th>Payee</th><th>Start month</th><th className="numeric">Amount</th><th>Reference month</th><th>Indexed</th><th>Note</th><th /></tr>
                 </thead>
                 <tbody>
                   {bases.map((base) => (
@@ -308,6 +312,7 @@ export function ChildSupportSection({
                       <td className="nowrap">{base.start_month}</td>
                       <td className="numeric nowrap">{money(base.amount)}</td>
                       <td className="nowrap">{base.reference_month}</td>
+                      <td className="nowrap">{INTERVALS[base.index_every]}</td>
                       <td className="truncate-cell" title={base.note}>{base.note || "—"}</td>
                       <td className="rules-actions">
                         <button
@@ -354,6 +359,16 @@ export function ChildSupportSection({
                   onChange={(event) => setNewBase({ ...newBase, reference: event.target.value })}
                 />
                 <span className="muted">Empty: the month before the start month</span>
+              </label>
+              <label>Indexed
+                <select
+                  aria-label="New base indexed"
+                  value={newBase.every}
+                  onChange={(event) => setNewBase({ ...newBase, every: Number(event.target.value) })}
+                >
+                  {Object.entries(INTERVALS).map(([months, label]) => <option key={months} value={months}>{label}</option>)}
+                </select>
+                <span className="muted">Counted from the start month</span>
               </label>
               <label>Note
                 <input
@@ -454,6 +469,9 @@ export function ChildSupportSection({
                     return (
                       <td key={payee.id} className="numeric nowrap">
                         {row ? amountText(row) : "—"}
+                        {row?.index_month && row.index_month !== month.index_month && (
+                          <span className="muted"> · index {monthLabel(row.index_month)}</span>
+                        )}
                       </td>
                     );
                   })}

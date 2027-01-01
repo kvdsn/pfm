@@ -1,6 +1,8 @@
 import io
+import sqlite3
 import unittest
 import zipfile
+from contextlib import closing
 from datetime import date
 from importlib import import_module
 from unittest.mock import patch
@@ -151,6 +153,43 @@ class ScheduleTests(ChildSupportFixture):
         self.base(reference="2026-02")  # instead of the default, the month before the start
         self.assertEqual(self.month("2026-03")["rows"][0]["amount"], 25000)  # 111.00 over 111.00
         self.assertEqual(self.month("2026-01")["rows"][0]["amount"], 24775)  # 110.00 over 111.00
+
+    def test_a_three_monthly_base_keeps_its_amount_between_indexations(self):
+        core.add_base(self.database, "2026-02", {self.payee["id"]: "250,00"}, "2025-12", index_every=3)
+        expected = {"2026-02": ("2026-01", 25114), "2026-03": ("2026-01", 25114), "2026-04": ("2026-01", 25114),
+                    "2026-05": ("2026-04", 25455), "2026-07": ("2026-04", 25455), "2026-08": ("2026-07", 25795)}
+        for key, (index_month, cents) in expected.items():
+            month = self.month(key)
+            self.assertEqual((month["index_month"], month["rows"][0]["amount"]), (index_month, cents), key)
+        # A later base counts its own months, from its own start.
+        core.add_base(self.database, "2026-06", {self.payee["id"]: "300,00"}, "2026-05", index_every=6)
+        self.assertEqual(self.month("2026-05")["rows"][0]["amount"], 25455)
+        self.assertEqual(self.month("2026-06")["rows"][0]["amount"], 30000)
+        self.assertEqual(self.month("2026-09")["rows"][0]["amount"], 30000)
+        self.assertEqual(self.month("2026-12")["index_month"], "2026-11")
+
+    def test_payees_indexed_at_different_times_each_name_their_index_month(self):
+        other = core.add_payee(self.database, "Common account")
+        self.base()
+        core.add_base(self.database, "2026-01", {other["id"]: "100,00"}, index_every=3)
+        month = self.month("2026-03")
+        self.assertEqual(month["index_month"], "2026-02")
+        self.assertEqual([row["index_month"] for row in month["rows"]], ["2026-02", "2025-12"])
+
+    def test_only_the_offered_intervals_are_accepted(self):
+        for every in (0, 2, -3):
+            with self.assertRaisesRegex(ValueError, "every 1, 3, 6 or 12 months"):
+                core.add_base(self.database, "2026-01", {self.payee["id"]: "250,00"}, index_every=every)
+
+    def test_bases_from_before_the_interval_stay_monthly(self):
+        self.base()
+        before = self.schedule()["months"]
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("ALTER TABLE child_support_bases DROP COLUMN index_every")
+            db.commit()
+        core.initialize(self.database)
+        self.assertEqual(self.schedule()["bases"][0]["index_every"], 1)
+        self.assertEqual(self.schedule()["months"], before)
 
     def test_base_history_the_latest_base_in_force_applies(self):
         self.base()
@@ -334,6 +373,13 @@ class ForecastTests(ChildSupportFixture):
         # The category, day of month and cadence stay the item's.
         line = self.recurring_lines("2026-11")[0]
         self.assertEqual((line["category"], line["date"]), ("Groceries", "2026-11-05"))
+
+    def test_a_linked_item_keeps_the_amount_between_indexations(self):
+        core.add_base(self.database, "2026-10", {self.payee["id"]: "250,00"}, "2025-12", index_every=3)
+        core.update_payee(self.database, self.payee["id"], {"recurring_item_id": self.item["id"]})
+        for month in ("2026-11", "2026-12"):
+            self.assertEqual(self.recurring_lines(month)[0]["amount"], "-260.23")  # September's index
+        self.assertEqual(self.recurring_lines("2027-01")[0]["amount"], format_money(-self.expected("2027-01")))
 
     def test_unlinked_payees_and_a_link_without_a_base_change_nothing(self):
         self.base()

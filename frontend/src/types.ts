@@ -695,6 +695,8 @@ export type ChildSupportBase = {
   start_month: string;
   amount: string;
   reference_month: string;
+  /** Months between indexations, counted from the start month: 1, 3, 6 or 12. */
+  index_every: number;
   note: string;
 };
 
@@ -710,7 +712,7 @@ export type ChildSupportActual = {
 /** One month of the schedule: the health index used and, per payee, the indexed amount in cents. */
 export type ChildSupportMonth = {
   month: string;
-  /** The month whose index applies: the one before, the latest published when paying. */
+  /** The month whose index applies: the one its payees share, otherwise the month before. */
   index_month: string;
   index: number | null;
   estimated: boolean;
@@ -719,6 +721,8 @@ export type ChildSupportMonth = {
     /** The indexed amount in cents; null when the month can't be computed. */
     amount: number | null;
     base_id: number | null;
+    /** The month whose index this payee's amount uses; null without a base. */
+    index_month: string | null;
     state: "ok" | "no_base" | "index_missing" | "reference_missing";
     /** The month whose figure is missing, for the two missing states. */
     missing_month: string | null;

@@ -77,7 +77,7 @@ The **Forecast** page starts with a summary: the end of this year, the lowest mo
 The panels are:
 
 - **Recurring payments:** subscriptions, loans and other payments found in your transactions. Confirm or ignore them, or add one by hand.
-- **Child support:** what you pay each payee every month, indexed to the Belgian health index. A payee linked to a recurring payment feeds the indexed amounts into the forecast. The health index figures come from Statbel when you click **Update health index**, or are typed in by hand.
+- **Child support:** what you pay each payee every month, indexed to the Belgian health index every 1, 3, 6 or 12 months. A payee linked to a recurring payment feeds the indexed amounts into the forecast. The health index figures come from Statbel when you click **Update health index**, or are typed in by hand.
 - **Planned items:** one-off future income or expenses, booked against the transaction that pays them when you confirm. A Personal purchase can be paid by dividend: Business pays the gross amount, Personal receives the net.
 - **Money plan:** for Business, a buffer target per year end in months of costs, and the room left above it each year, gross and net of dividend withholding.
 - **Liquidation reserve:** the reserves already formed and a share of each year's profit, with the tax on forming them and the payouts that pay down the director loan.

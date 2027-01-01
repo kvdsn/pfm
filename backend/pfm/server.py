@@ -294,6 +294,7 @@ class ChildSupportPayeeUpdate(BaseModel):
 class ChildSupportBaseCreate(BaseModel):
     start_month: str
     reference_month: Optional[str] = None
+    index_every: int = 1  # months between indexations
     note: str = ""
     # A payee id and its base amount, all set in one call.
     amounts: dict[int, Union[str, int, float]] = Field(min_length=1)
@@ -667,7 +668,10 @@ def create_app(database_path: Optional[Path] = None, frontend_dist: Path = FRONT
     @app.post("/api/child-support/bases", status_code=201)
     def post_child_support_base(payload: ChildSupportBaseCreate) -> list[dict[str, Any]]:
         # No safety backup: a few explicit rows; earlier bases stay as history.
-        return core.add_base(database_path, payload.start_month, payload.amounts, payload.reference_month, payload.note)
+        return core.add_base(
+            database_path, payload.start_month, payload.amounts, payload.reference_month, payload.note,
+            index_every=payload.index_every,
+        )
 
     @app.delete("/api/child-support/bases/{base_id}")
     def delete_child_support_base(base_id: int) -> dict[str, str]:
