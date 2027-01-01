@@ -70,7 +70,7 @@ class Document:
 class Match:
     payment: Payment
     document: Document
-    sure: bool  # the text names this document, or its supplier and no other payment could claim it
+    sure: bool  # the text names this document, or its supplier and nothing else could fit
 
 
 def quarter(text: Optional[str], today: date) -> tuple[date, date]:
@@ -190,6 +190,7 @@ def nearness(payment: Payment, doc: Document) -> tuple[int, int]:
 
 def match(payments: Iterable[Payment], documents: Iterable[Document]) -> list[Match]:
     """Pair payments and documents of the same amount, each used once, the surest and nearest in time first."""
+    payments = list(payments)
     documents = [d for d in documents if d.cents]
     candidates = []
     for payment in payments:
@@ -206,11 +207,20 @@ def match(payments: Iterable[Payment], documents: Iterable[Document]) -> list[Ma
         if candidate[2] not in chosen and candidate[3] not in used:
             chosen[candidate[2]] = candidate
             used.add(candidate[3])
-    # With only the supplier to go by, an equal payment that stays without a document may be the one this belongs to.
-    contested = {c[3] for c in candidates if c[0] <= SUPPLIER and c[2] not in chosen}
+
+    def alone(payment: Payment, doc: Document) -> bool:
+        """No equal payment or document of this supplier, at any time: then the name and the amount are enough."""
+        return not any(
+            p.id != payment.id and p.cents == doc.cents and evidence(p, doc) <= SUPPLIER for p in payments
+        ) and not any(
+            d.id != doc.id and d.cents == payment.cents and evidence(payment, d) <= SUPPLIER for d in documents
+        )
+
+    # Of equal monthly payments, one without its own invoice can take another month's. So with only the supplier to go
+    # by, it is certain when Billit says it was paid around that day, or when nothing else could fit.
     pairs = [
-        Match(payment, doc, level == NAMED or level == SUPPLIER and (near[0] == 0 or doc_id not in contested))
-        for level, near, _, doc_id, payment, doc in chosen.values()
+        Match(payment, doc, level == NAMED or level == SUPPLIER and (near[0] == 0 or alone(payment, doc)))
+        for level, near, _, _, payment, doc in chosen.values()
     ]
     return sorted(pairs, key=lambda m: (m.payment.day, m.payment.id))
 
@@ -262,8 +272,9 @@ def report(start: date, end: date, payments: list[Payment], documents: list[Docu
     without = [p for p in now if p.id not in by_payment]
     first = min((d.day for d in documents), default=start)
     lines = [f"Quarter {start} to {end}: {len(now)} transactions, {len(found)} with a document, {len(without)} without"]
-    if not now or now[-1].day < end - timedelta(days=5):
-        lines.append(f"WARNING: Finance's last transaction is of {now[-1].day if now else 'before the quarter'}; "
+    last = max((p.day for p in payments), default=None)  # also after the quarter: then its data is complete
+    if not last or last < end - timedelta(days=5):
+        lines.append(f"WARNING: Finance's last transaction is of {last or 'never'}; "
                      "is the bank data complete?")
     if lacking:
         lines += ["WARNING: in Billit's bank data but not in Finance, so not checked:", *(f"  {x}" for x in lacking)]
@@ -276,7 +287,7 @@ def report(start: date, end: date, payments: list[Payment], documents: list[Docu
         had = sum(q.id in by_payment for q in earlier)
         lines.append(f"  {p.day}  {money(p.cents):>11}  {p.name}  [{'transfer' if p.transfer else p.category}]"
                      f"  earlier: {had} of {len(earlier)}")
-    for title, sure in (("WITH A DOCUMENT", True), ("NOT CERTAIN (only the amount and date agree, or an equal payment has no document): check these", False)):
+    for title, sure in (("WITH A DOCUMENT", True), ("NOT CERTAIN (only the amount and date agree, or another equal payment or document fits too): check these", False)):
         lines += ["", title]
         for m in (m for m in found if m.sure is sure):
             unpaid = "  (Billit still shows it as unpaid)" if not m.document.paid else ""

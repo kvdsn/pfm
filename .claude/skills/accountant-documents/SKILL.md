@@ -13,7 +13,7 @@ The result is a short list of what the owner still has to find, for one quarter.
    `cd ~/Developer/pfm && .venv/bin/python scripts/billit_documents.py`
    It takes the last full quarter. Another one: `--quarter 2026Q4`.
 2. **Warnings first.** If bank data is missing in Finance, ask the owner to click "Fetch transactions" (Accounts page) or import a CSV, then run it again. If files wait in Fast Input, ask the owner to process them in Billit. Don't present a list as complete while a warning stands.
-3. **Check the doubtful pairs:** those under "not certain". Either only the amount and date agree, or an equal payment to the same payee has no document, so the document may belong to that one. Tell the owner which ones you couldn't settle.
+3. **Check the doubtful pairs:** those under "not certain". Either only the amount and date agree, or there are more equal payments or documents of the same supplier, so the document may belong to another month. Compare the months: a document from the month before can hide a missing one. Tell the owner which ones you couldn't settle.
 4. **Sort what has no document:**
    - **Probably missing:** purchases, subscriptions, restaurants, repairs, a refund (credit note), bank fees, and any payee whose earlier payments did have a document. Compare with "documents without a payment": the amount can differ a little.
    - **Usually no invoice:** taxes and VAT, salary, insurance premiums, transfers between own accounts or to the owner, small payments to people. Name these as groups, and say what the accountant might still want (an assessment notice, a payslip, a premium notice).

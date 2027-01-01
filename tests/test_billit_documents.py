@@ -74,7 +74,12 @@ class BillitDocumentsTests(unittest.TestCase):
     def test_a_client_who_pays_just_before_the_next_invoice(self):
         payments = [payment(1, "2026-10-29", 500000, "CLIENT TEST"), payment(2, "2026-11-30", 500000, "CLIENT TEST")]
         orders = [order(n, day, 5000, "Client Test", OrderDirection="Income") for n, day in ((11, "2026-10-01"), (12, "2026-11-01"), (13, "2026-12-01"))]
-        self.assertEqual(found(payments, orders), {1: (11, True), 2: (12, True)})
+        self.assertEqual(found(payments, orders), {1: (11, False), 2: (12, False)})
+
+    def test_last_months_invoice_never_hides_a_missing_one_as_certain(self):
+        payments = [payment(n, f"2026-{m}-16", -4400, "PHONECO TEST") for n, m in ((1, 10), (2, 11), (3, 12))]
+        orders = [order(10 + n, f"2026-{m}-06", 44, "Phoneco") for n, m in ((1, "09"), (2, 11), (3, 12))]
+        self.assertEqual(found(payments, orders)[1], (11, False))
 
     def test_direction_credit_notes_and_what_is_no_invoice(self):
         refund = payment(1, "2026-10-25", 1499, "SOFTWARE TEST")
@@ -135,7 +140,9 @@ class BillitDocumentsTests(unittest.TestCase):
         late = docs.Payment(1, date(2027, 1, 2), date(2026, 12, 30), -500, "P", "P", "Costs", False, "P")
         item = {"IBAN": IBAN, "ValueDate": "2026-12-30T00:00:00", "TotalAmount": "5.00", "TransactionType": "Debet"}
         self.assertEqual(docs.not_in_finance([late], [item], IBAN, START, END), [])
-        self.assertIn("0 transactions", docs.report(START, END, [late], [], 0, [])[0])
+        text = "\n".join(docs.report(START, END, [late], [], 0, []))
+        self.assertIn("0 transactions", text)
+        self.assertNotIn("is the bank data complete?", text)
 
     def test_reads_the_business_account_only_and_cannot_write(self):
         with tempfile.TemporaryDirectory() as folder:
