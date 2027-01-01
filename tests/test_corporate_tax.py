@@ -168,6 +168,17 @@ class AsBookedTests(TaxFixture):
         self.settings(tax_by_month_earned=False)
         self.assertEqual(self.profit(2027)[1]["Consulting income"][0], sum(net(2026 * 12 + 11 + m) for m in range(12)))
 
+    def test_salary_paid_the_month_after_counts_twelve_months_in_the_year_earned(self):
+        core.set_salary(self.database, "2026", 3000, 12)
+        core.set_salary(self.database, "2027", 1000, 12)
+        self.settings(salary_paid_next_month=True, tax_by_month_earned=True)
+        # 2027 is the last year: December's salary is paid in January 2028, after the forecast, and still counts.
+        self.assertEqual(self.profit(2027)[1]["Director remuneration"][0], -12 * 100000)
+        # 2026: September's (paid in October) to December's (paid in January 2027).
+        self.assertEqual(self.profit(2026)[1]["Director remuneration"][0], -4 * 300000)
+        self.settings(tax_by_month_earned=False)
+        self.assertEqual(self.profit(2027)[1]["Director remuneration"][0], -(300000 + 11 * 100000))
+
 
 class PrepaymentTests(TaxFixture):
     def setUp(self):

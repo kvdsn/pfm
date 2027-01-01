@@ -417,6 +417,8 @@ export type ForecastSettings = {
   one_off_factor: number;
   /** The share of the salary Personal receives; 0 derives it from history. */
   salary_net_percent: number;
+  /** Whether a month's salary is paid on the first working day of the month after, not at its own end. */
+  salary_paid_next_month?: boolean;
   /** Days after a reimbursement claim arises that Business is expected to repay it. */
   reimbursement_delay_days: number;
   /** Corporate tax rules: money as formatted amounts, rates in percent. */

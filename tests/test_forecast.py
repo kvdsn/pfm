@@ -405,6 +405,20 @@ class SalaryTests(ForecastFixture):
         self.assertIn("Salary 2027 repeats the 2026 schedule.", result["assumptions"])
         self.assertEqual(len([l for m in result["months"] if m["month"].startswith("2027") for l in m["lines"] if l["source"] == "salary"]), 12)
 
+    def test_paid_the_month_after_january_pays_december_by_last_years_schedule(self):
+        core.set_salary(self.database, "2026", 10000, 11, 250)
+        core.set_salary(self.database, "2027", 4000, 12)
+        self.settings(salary_paid_next_month=True, salary_net_percent=75)
+        paid = {month: [(l["amount"], l["date"], l["detail"]) for l in self.lines("business", month, "salary")]
+                for month in ("2026-12", "2027-01", "2027-02", "2027-05")}
+        self.assertEqual(paid, {
+            "2026-12": [("-10000.00", "2026-12-01", "Monthly salary of Nov 2026")],
+            "2027-01": [("-250.00", "2027-01-04", "Monthly minimum salary of Dec 2026")],  # 1 January is a holiday
+            "2027-02": [("-4000.00", "2027-02-01", "Monthly salary of Jan 2027")],
+            "2027-05": [("-4000.00", "2027-05-03", "Monthly salary of Apr 2027")],
+        })
+        self.assertEqual([self.lines("personal", month, "salary")[0]["amount"] for month in ("2027-01", "2027-02")], ["250.00", "3000.00"])
+
     def test_no_schedule_no_salary(self):
         self.assertEqual(self.lines("business", "2026-10", "salary"), [])
 

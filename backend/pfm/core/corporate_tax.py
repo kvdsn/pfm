@@ -11,7 +11,7 @@ from typing import Any, Optional
 from .database import connect, format_money, parse_money
 from .forecast import (
     FIRST_DAYS_OF_MONTH, _add, _Context, _expected_invoice, _first_unpaid_work, _index, _load, _month_start, _projection, _role,
-    _round_cents, _work_month,
+    _round_cents, _salary_for_month, _work_month,
 )
 from .forecast_settings import load_settings, tax_for_year
 from .planned import _unlink
@@ -67,6 +67,15 @@ def _unpaid_at_horizon(context: _Context, year: int) -> list[tuple[int, int]]:
             if work // 12 == year and (invoice := _expected_invoice(context, work)[2]) > 0]
 
 
+def _unpaid_salary(context: _Context, year: int) -> list[tuple[int, int]]:
+    """The same for the salary of the forecast's last month, when it is paid the month after."""
+    settings, cid = context.settings, _role(context, "salary_business")
+    if not (settings["tax_by_month_earned"] and settings["salary_paid_next_month"]) or year != context.last // 12 or cid is None:
+        return []
+    earned = _salary_for_month(context, context.last)
+    return [(cid, -earned[0])] if earned is not None else []
+
+
 def _profit(context: _Context, lines: dict[str, Any], year: int) -> tuple[int, list[dict[str, Any]], int]:
     """(profit, breakdown rows, director remuneration for the reduced-rate threshold) for a calendar year.
 
@@ -91,7 +100,7 @@ def _profit(context: _Context, lines: dict[str, Any], year: int) -> tuple[int, l
         for month, month_lines in lines["business"].items() for line in month_lines
         if _earned_year(context, line["category_id"], line["date"] or _month_start(month), line.get("work")) == year
     ]
-    entries += _unpaid_at_horizon(context, year)
+    entries += _unpaid_at_horizon(context, year) + _unpaid_salary(context, year)
     vat_rate = Decimal(str(settings["vat_rate"]))
     divisor = 100 + vat_rate
     shares = settings["tax_vat_recovered"]

@@ -969,6 +969,9 @@ export function PlanView({
 
   const salaryFields: Field[] = useMemo(() => [{
     kind: "number", key: "salary_net_percent", label: "Share of the salary Personal receives (%)",
+  }, {
+    kind: "checkbox", key: "salary_paid_next_month",
+    label: "Salary is paid the month after: on the first working day, so January pays December's salary",
   }], []);
   const consultingFields: Field[] = useMemo(() => [
     { kind: "number", key: "payment_delay_months", label: "Payment delay (months)", help: "How long after the month of work an invoice is paid" },
@@ -1459,7 +1462,7 @@ export function PlanView({
       {hasSalary && settings && (
         <section className="panel plan-panel" aria-label="Salary">
           <h4 className="plan-heading">Salary</h4>
-          <p className="muted small">The monthly salary Business pays, up to and including the last month, then the minimum each month after it (what reaches Personal, so the net share doesn't apply). A year without a schedule repeats the latest earlier one.</p>
+          <p className="muted small">The salary earned each month, paid by Business, up to and including the last month, then the minimum each month after it (what reaches Personal, so the net share doesn't apply). A year without a schedule repeats the latest earlier one.</p>
           <div className="table-scroll">
             <table className="rules-table plan-table" aria-label="Salary schedules">
               <thead><tr><th>Year</th><th>Monthly amount</th><th>Last month</th><th title="Paid each month after the last month, as it reaches Personal">Minimum after</th><th /></tr></thead>

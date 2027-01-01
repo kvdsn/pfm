@@ -169,6 +169,7 @@ class ForecastSettingsUpdate(BaseModel):
     baseline_weighted: Optional[bool] = None
     one_off_factor: Optional[float] = None
     salary_net_percent: Optional[float] = None
+    salary_paid_next_month: Optional[bool] = None
     reimbursement_delay_days: Optional[int] = None
     tax_reduced_threshold: Union[str, int, float, None] = None
     tax_reduced_rate: Optional[float] = None

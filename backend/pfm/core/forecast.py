@@ -23,6 +23,7 @@ from .forecast_settings import (
     last_working_day,
     load_day_rates,
     load_days_off,
+    first_working_day,
     load_salary,
     load_settings,
     salary_for_year,
@@ -372,36 +373,54 @@ def _salary_net_percent(context: _Context) -> Optional[float]:
     return round(100 * sum(totals["personal"][month] for month in paid) / cost, 1) if cost else None
 
 
+def _salary_for_month(context: _Context, work: int) -> Optional[tuple[int, bool]]:
+    """(cents, whether it is the minimum) of the salary earned in a month by its year's schedule, or None."""
+    schedule = salary_for_year(context.salary, work // 12)
+    if schedule is None:
+        return None
+    _, cents, last_month, minimum = schedule
+    if work % 12 + 1 <= last_month:
+        return cents, False
+    return (minimum, True) if minimum else None
+
+
 def _salary_lines(context: _Context, lines: Lines, assumptions: list[str]) -> None:
-    """Layer 5: the monthly salary on each month's last day, an expense in Business and its net share income in Personal."""
+    """Layer 5: the monthly salary, an expense in Business and its net share income in Personal.
+
+    It is paid on each month's last day or, with `salary_paid_next_month`, on the first working day of the
+    month after: January then pays the salary of December, by the schedule of the year before.
+    """
     share = context.settings["salary_net_percent"]
+    delay = 1 if context.settings["salary_paid_next_month"] else 0
     if not share:
         derived = _salary_net_percent(context)
         share = derived if derived is not None else 100
-        if derived is not None and any(salary_for_year(context.salary, month // 12) for month in context.months):
+        if derived is not None and any(salary_for_year(context.salary, (month - delay) // 12) for month in context.months):
             assumptions.append(f"Personal receives {share:g}% of the salary, as over the last 12 months.")
     roles = {"business": (_role(context, "salary_business"), -1), "personal": (_role(context, "salary_personal"), share / 100)}
     repeated: set[int] = set()
     for month in context.months:
-        schedule = salary_for_year(context.salary, month // 12)
-        if schedule is None:
+        work = month - delay
+        earned = _salary_for_month(context, work)
+        if earned is None:
             continue
-        source, cents, last_month, minimum = schedule
-        # After the last month only the minimum is paid; it is what reaches Personal, so no net share applies.
-        after = month % 12 + 1 > last_month
-        if after and not minimum:
-            continue
-        if source != month // 12 and month // 12 not in repeated:
-            repeated.add(month // 12)
-            assumptions.append(f"Salary {month // 12} repeats the {source} schedule.")
+        cents, minimum = earned
+        source = salary_for_year(context.salary, work // 12)[0]
+        if not minimum and source != work // 12 and work // 12 not in repeated:
+            repeated.add(work // 12)
+            assumptions.append(f"Salary {work // 12} repeats the {source} schedule.")
+        paid_on = first_working_day(month // 12, month % 12 + 1) if delay else _month_end(month)
+        detail = "Monthly minimum salary" if minimum else "Monthly salary"
+        if delay:
+            detail += f" of {MONTH_NAMES[work % 12]} {work // 12}"
         for entity, (cid, sign) in roles.items():
             if cid is None or (month == context.current and _booked_this_month(context, entity, cid)):
                 continue
-            if after:
-                amount = -minimum if sign == -1 else minimum
+            if minimum:  # it is what reaches Personal, so no net share applies
+                amount = -cents if sign == -1 else cents
             else:
                 amount = -cents if sign == -1 else _round_cents(Decimal(cents) * Decimal(str(sign)))
-            _add(lines, entity, month, cid, amount, "salary", _month_end(month), "Monthly minimum salary" if after else "Monthly salary")
+            _add(lines, entity, month, cid, amount, "salary", paid_on, detail)
 
 
 def _booked_this_month(context: _Context, entity: str, category_id: int) -> bool:

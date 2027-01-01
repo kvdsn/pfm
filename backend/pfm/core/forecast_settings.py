@@ -25,6 +25,7 @@ DEFAULTS: dict[str, Any] = {
     "one_off_factor": 3,
     # The share of the salary Personal receives after withholding tax and contributions; 0 derives it from history.
     "salary_net_percent": 0,
+    "salary_paid_next_month": False,
     # Days after a reimbursement claim arises that Business is expected to repay it.
     "reimbursement_delay_days": 30,
     # Corporate tax rules (to confirm with the accountant); money in cents, rates in percent.
@@ -349,7 +350,7 @@ def _validated_changes(db: sqlite3.Connection, changes: dict[str, Any], current:
             valid[key] = _number(value, "Salary net percent", 0, 100)
         elif key == "one_off_factor":
             valid[key] = _number(value, "One-off factor", 1)
-        elif key in ("baseline_weighted", "loan_interest_auto"):
+        elif key in ("baseline_weighted", "loan_interest_auto", "salary_paid_next_month"):
             if not isinstance(value, bool):
                 raise ValueError(f"{key.replace('_', ' ').capitalize()} must be true or false")
             valid[key] = value
@@ -625,6 +626,10 @@ def working_days(year: int, month: int) -> list[date]:
     holidays = public_holidays(year)
     days = (date(year, month, number) for number in range(1, calendar.monthrange(year, month)[1] + 1))
     return [day for day in days if day.weekday() < 5 and day not in holidays]
+
+
+def first_working_day(year: int, month: int) -> date:
+    return working_days(year, month)[0]
 
 
 def last_working_day(year: int, month: int) -> date:
