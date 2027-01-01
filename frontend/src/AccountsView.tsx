@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS, type AccountOverview, type BalanceCheck, type ImportRecord, type Statement } from "./types";
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS, type AccountOverview, type BalanceCheck, type ImportRecord, type ImportStatus, type Statement } from "./types";
 import { api, errorMessage } from "./api";
 import { money } from "./format";
 import { useArrowSelection } from "./hooks";
@@ -140,6 +140,35 @@ function CardStatements({ account, flow, reloads, onUndo }: {
   );
 }
 
+const monthName = (month: string) =>
+  new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleString("en", { month: "long" });
+
+/** What an account's import status means, and what to do when something is still missing. */
+export function importStatusText(account: AccountOverview, status: ImportStatus): string {
+  switch (status.reason) {
+    case "complete": return `Complete until ${status.covered}`;
+    case "statement": return `Statement of ${status.covered} is in; next closes ${status.next}`;
+    case "no_statement": return `No newer statement was paid since ${status.covered}`;
+    case "unpaid": return "A newer statement was paid. Import its PDF from Belfius";
+    case "statement_due": return status.covered
+      ? `Last statement ${status.covered}. Import a newer PDF, or the Belfius account first`
+      : "Import the latest statement PDF from Belfius";
+    default: return `${status.covered ? `Complete until ${status.covered}. ` : ""}Import a ${account.kind === "card" ? "card CSV" : "CSV"} from ${account.bank}`;
+  }
+}
+
+function ImportStatusCell({ account }: { account: AccountOverview }) {
+  const status = account.import_status;
+  const title = account.last_import_at ? `Last import ${new Date(account.last_import_at).toLocaleString()}` : "No imports";
+  if (!status) return <td title={title}>—</td>;
+  return (
+    <td title={title} className="import-status">
+      <span className={`badge ${status.ok ? "good" : "warn"}`}>{status.ok ? "Up to date" : "Import due"}</span>
+      <span className="muted small import-status-detail">{importStatusText(account, status)}</span>
+    </td>
+  );
+}
+
 /** The details of the selected account: its number and its imports, newest first, each with Undo import; a card lists its statements with them. */
 function AccountDetails({ account, flow, reloads, onUndo }: {
   account: AccountOverview;
@@ -262,6 +291,8 @@ export function AccountsView({
     setSelectedId(id);
     tableBody.current?.querySelector(`[data-account-id="${id}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, active);
+  const checked = (accounts ?? []).filter((account) => account.import_status);
+  const due = checked.filter((account) => !account.import_status!.ok).length;
   const selected = accounts?.find((account) => account.id === selectedId);
 
   const undo = async (record: ImportRecord) => {
@@ -286,16 +317,22 @@ export function AccountsView({
         </div>
         <p className="muted small">
           Every imported account and card, with the period its transactions cover. Import a new export when the last transaction is getting old.
-          Import bank account CSVs from KBC, Belfius or Revolut, KBC card CSVs, and Belfius card statement PDFs; select several at once.
+          Import bank account CSVs from KBC, Belfius or Revolut, KBC card CSVs, and Belfius account and card statement PDFs; select several at once.
         </p>
         {error && <p className="warning">{error}</p>}
+        {checked.length > 0 && (
+          <p className="import-status-summary">
+            <strong>{monthName(checked[0].import_status!.month)}:</strong>{" "}
+            {due ? `${checked.length - due} of ${checked.length} accounts and cards are up to date, ${due} still ${due === 1 ? "needs" : "need"} an import.` : "all accounts and cards are up to date."}
+          </p>
+        )}
         <ImportPreviewPanel flow={flow} />
         <div className="table-scroll">
           <table className="rules-table accounts-table">
             <thead>
               <tr>
                 <th>Bank and kind</th><th>Number</th><th className="numeric">Transactions</th>
-                <th>First</th><th>Last</th><th className="numeric">Latest balance</th><th>Last import</th>
+                <th>First</th><th>Last</th><th className="numeric">Latest balance</th><th>Import status</th>
               </tr>
             </thead>
             <tbody ref={tableBody}>
@@ -324,7 +361,7 @@ export function AccountsView({
                         {money(account.latest_balance)}
                         {account.balance_check?.gaps.length ? <span className="plan-warning" title="Transactions may be missing"> !</span> : null}
                       </td>
-                      <td>{account.last_import_at ? new Date(account.last_import_at).toLocaleString() : "—"}</td>
+                      <ImportStatusCell account={account} />
                     </tr>
                   );
                 }),

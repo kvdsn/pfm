@@ -20,6 +20,7 @@ from .database import (
     require_account_type,
 )
 from . import belfius_statements, billit
+from .import_status import import_statuses, note_fetch
 from .parsing import ParsedExport, parse_export, pending_fingerprints, transaction_fingerprint
 from .reports import CHAIN_ORDER_NEWEST_FIRST_SQL, CHAIN_ORDER_SQL, CHAIN_ROWS_SQL
 from .rules import account_rules, classify, matching_rule, rule_values
@@ -112,7 +113,7 @@ def _balance_checks(db: sqlite3.Connection) -> dict[int, dict[str, Any]]:
     return checks
 
 
-def account_overview(database_path: Path) -> list[dict[str, Any]]:
+def account_overview(database_path: Path, today: Optional[date] = None) -> list[dict[str, Any]]:
     """Every account of every entity with the period its active transactions cover, for the accounts view, each with its imports, newest first."""
     with connect(database_path) as db:
         accounts = db.execute("SELECT id, iban, account_type, bank, kind FROM accounts").fetchall()
@@ -140,6 +141,7 @@ def account_overview(database_path: Path) -> list[dict[str, Any]]:
             )
         }
         balance_checks = _balance_checks(db)
+        statuses = import_statuses(db, today)
         last_imports = {
             row["account_id"]: row["imported_at"]
             for row in db.execute("SELECT account_id, MAX(imported_at) AS imported_at FROM imports GROUP BY account_id")
@@ -160,6 +162,7 @@ def account_overview(database_path: Path) -> list[dict[str, Any]]:
             "last_date": spans[account["id"]]["last_date"] if account["id"] in spans else None,
             "latest_balance": format_money(balances.get(account["id"])),
             "balance_check": balance_checks.get(account["id"]),
+            "import_status": statuses[account["id"]],
             "last_import_at": last_imports.get(account["id"]),
             "imports": imports.get(account["id"], []),
         }
@@ -760,6 +763,9 @@ def stage_fetched(
             "left_out": len(early), "exported_until": last.isoformat(),
         })
         if not new:
+            if not early:
+                with connect(database_path) as db:
+                    note_fetch(db, account["id"], today or date.today())
             continue
         for number, row in enumerate(new, start=1):
             row["_row_number"] = str(number)

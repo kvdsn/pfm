@@ -197,6 +197,10 @@ CREATE TABLE IF NOT EXISTS forecast_snapshot_lines (
 );
 CREATE INDEX IF NOT EXISTS forecast_snapshot_lines_idx
     ON forecast_snapshot_lines(account_type, month);
+CREATE TABLE IF NOT EXISTS account_fetches (
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id),
+    fetched_on TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS health_index (
     month TEXT PRIMARY KEY,
     value REAL NOT NULL,

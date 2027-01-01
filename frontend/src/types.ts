@@ -255,8 +255,19 @@ export type AccountOverview = {
   last_import_at: string | null;
   /** Bank accounts only (null for cards): where the balances show transactions may be missing. Absent on an older server. */
   balance_check?: BalanceCheck | null;
+  /** Whether last month is fully imported, and if not, why. Absent on an older server. */
+  import_status?: ImportStatus;
   /** The account's imports, newest first. Absent when the server predates the field. */
   imports?: ImportRecord[];
+};
+export type ImportStatus = {
+  ok: boolean;
+  reason: "complete" | "export" | "statement" | "no_statement" | "unpaid" | "statement_due";
+  /** The month it is about (YYYY-MM): last month. */
+  month: string;
+  covered: string | null;
+  /** When the next card statement closes. */
+  next: string | null;
 };
 /** A yearly budget for a category: a spending limit, or a target for an income category. */
 export type Budget = { category_id: number; year: string; amount: string };

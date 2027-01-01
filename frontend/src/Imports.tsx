@@ -253,7 +253,7 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
                   <tr key={accountKey(account)}>
                     <td>{account.account_label} {account.masked_iban}</td>
                     <td>{files}</td>
-                    <td>{added}</td>
+                    <td>{added || <span className="badge good">Nothing new</span>}</td>
                     <td>{skipped}</td>
                     <td>
                       <AccountTypeSelect
@@ -304,7 +304,9 @@ export function ImportPreviewPanel({ flow }: { flow: ImportFlow }) {
         </p>
       )}
       <p className="muted import-counts">
-        {preview.new_count} new · {preview.duplicate_count} already imported and will be skipped
+        {preview.new_count
+          ? `${preview.new_count} new · ${preview.duplicate_count} already imported and will be skipped`
+          : <><span className="badge good">Nothing new</span> All {preview.duplicate_count} transactions are already imported.</>}
       </p>
       <div className="table-scroll">
         <table className="preview-table">

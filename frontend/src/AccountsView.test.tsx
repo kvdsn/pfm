@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountsView, daysSince } from "./AccountsView";
 import type { ImportFlow } from "./Imports";
-import type { AccountOverview, ImportPreview, ImportRecord } from "./types";
+import type { AccountOverview, ImportPreview, ImportRecord, ImportStatus } from "./types";
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ api: apiMock, errorMessage: (_: unknown, fallback: string) => fallback }));
@@ -61,6 +61,26 @@ const renderView = (flow: Partial<ImportFlow> = {}) => {
   return { onClose, flow: full };
 };
 
+const importStatus = (overrides: Partial<ImportStatus>): ImportStatus => ({
+  ok: false, reason: "export", month: "2026-09", covered: "2026-09-12", next: null, ...overrides,
+});
+
+describe("import status", () => {
+  it("shows per account whether last month is in and what to do", async () => {
+    apiMock.mockImplementation(async () => [
+      account(1, { import_status: importStatus({ ok: true, reason: "complete", covered: "2026-10-11" }) }),
+      account(2, { import_status: importStatus({}) }),
+      account(3, { kind: "card", bank: "Belfius", import_status: importStatus({ reason: "unpaid" }) }),
+    ]);
+    renderView();
+    expect(await screen.findByText("Up to date")).toBeInTheDocument();
+    expect(screen.getAllByText("Import due")).toHaveLength(2);
+    expect(screen.getByText("Complete until 2026-09-12. Import a CSV from KBC")).toBeInTheDocument();
+    expect(screen.getByText(/A newer statement was paid/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 3 accounts and cards are up to date, 2 still need an import/)).toBeInTheDocument();
+  });
+});
+
 const detailsPane = () => screen.getByRole("complementary");
 
 describe("AccountsView", () => {
@@ -69,7 +89,7 @@ describe("AccountsView", () => {
     expect(await screen.findByText("KBC · account")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Accounts and cards\s*3/ })).toBeInTheDocument();
     expect(screen.getByText(/Every imported account and card/)).toBeInTheDocument();
-    expect(screen.getByText(/Belfius card statement PDFs/)).toBeInTheDocument();
+    expect(screen.getByText(/Belfius account and card statement PDFs/)).toBeInTheDocument();
     expect(screen.getByText("Import files")).toBeInTheDocument();
     const headers = screen.getAllByRole("columnheader", { name: /^(Personal|Business|Kids)$/ }).map((cell) => cell.textContent);
     expect(headers).toEqual(["Personal", "Kids"]);

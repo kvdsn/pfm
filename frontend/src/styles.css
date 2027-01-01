@@ -392,6 +392,8 @@ mark { padding: 0 1px; border-radius: 2px; background: color-mix(in oklab, var(-
 }
 .accounts-table .account-group-row { cursor: default; }
 .accounts-table .account-group-row th { background: var(--sunken); color: var(--text-2); font-size: var(--text-sm); font-weight: 700; text-align: left; }
+.accounts-table .import-status-detail { display: block; margin-top: 2px; }
+.import-status-summary { margin: 0 0 12px; }
 .accounts-table .stale-age { color: var(--warn-text); white-space: nowrap; }
 @media (max-width: 1000px) { .accounts-table th, .accounts-table td { padding-left: 6px; padding-right: 6px; } }
 .year-summary-table td.budget-ahead { color: var(--warn-text); font-weight: 700; }

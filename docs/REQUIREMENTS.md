@@ -27,6 +27,9 @@ How the app behaves, in more detail than the README. [CATEGORIZATION_RULES.md](C
 - **Documents for the accountant:** the skill `accountant-documents` lists, per quarter, the business transactions that have no invoice or receipt in Billit. It only reads, runs when the owner starts it, and isn't part of the app's pages.
   - **A later CSV** takes the place of the fetched transactions it holds, with the bank's booking date, balance and texts. Notes, follow-ups and categories set by hand stay. The message says when a fetched transaction in that period isn't in the CSV.
   - **Left out:** a transaction too old to be booked after the last CSV that the CSV doesn't have. The app says how many. How old depends on how late the bank has booked before.
+- **Import status:** the Accounts page shows per account and card whether last month is fully in, and otherwise what to import.
+  - **Accounts and KBC cards:** an export or fetch counts as complete until the day before it was imported, and a Belfius account statement until its closing date.
+  - **Belfius cards:** up to date until five days after the next statement should close, or when the entity's Belfius accounts are up to date and show no payment of a newer statement.
 - **Balance check:** the Accounts page checks each bank account's balances. Where a row's balance doesn't follow from any other row's, it warns that transactions may be missing between two dates. It also counts transactions without a balance, which can't be checked. Nothing shows when all is well.
 - **Undo import** removes that import's transactions but keeps account mappings and categories. When those transactions have notes or follow-ups, the confirmation warns that they will be lost.
 

@@ -42,6 +42,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `core/card_exports.py`: KBC card CSVs and Belfius card PDFs.
   - `core/belfius_statements.py`: Belfius account statement PDFs, and `StatementMatcher`, which recognizes their transactions in CSV rows.
   - `core/imports.py`: staging, committing and undoing imports, accounts, and the accounts overview with its balance check (`_balance_checks`).
+  - `core/import_status.py`: whether last month is fully imported, per account (`import_status` in the accounts overview); `account_fetches` remembers fetches that found nothing new.
   - `core/billit.py`: the read-only client for Billit (GET, two paths) and the mapping to KBC-shaped rows. `core/billit_texts.py` rewrites Billit's texts to the wording of the banks' exports, which rules, `describe.py` and `refresh_card_settlements` read. `stage_fetched` in `core/imports.py` stages what is new; `scripts/billit_trial.py` compares Billit with exports. `scripts/billit_documents.py` (read-only, for the skill `accountant-documents` in `.claude/skills/`) lists the quarter's business transactions without an invoice in Billit; only this script also reads `/v1/orders` and `/v1/toProcess`.
   - `core/source_files.py`: copies of imported files, in the backup folder. A failed copy is never fatal.
 - **`core/statements.py`:** card statements and `refresh_card_settlements`. `statement_rows` replays its carried-credit logic for display; keep the two in sync.
