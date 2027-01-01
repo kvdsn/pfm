@@ -19,7 +19,7 @@ from .database import (
     masked_iban,
     require_account_type,
 )
-from . import billit
+from . import belfius_statements, billit
 from .parsing import ParsedExport, parse_export, pending_fingerprints, transaction_fingerprint
 from .reports import CHAIN_ORDER_NEWEST_FIRST_SQL, CHAIN_ORDER_SQL, CHAIN_ROWS_SQL
 from .rules import account_rules, classify, matching_rule, rule_values
@@ -31,6 +31,7 @@ PREVIEW_ROWS = 10
 # How far before the last export a fetch looks back, to recognize what is already there.
 FETCH_OVERLAP = timedelta(days=15)
 IS_FETCHED_SQL = f"fingerprint LIKE '{billit.FINGERPRINT_PREFIX}%'"
+IS_STATEMENT_PDF_SQL = f"fingerprint LIKE '{belfius_statements.FINGERPRINT_PREFIX}%'"
 
 
 def account_label(bank: str, kind: str) -> str:
@@ -248,6 +249,42 @@ def _known_fingerprints(db: sqlite3.Connection, account: Any) -> dict[str, Optio
 
 def _is_known(fingerprint: str, pending: Optional[str], known: Any) -> bool:
     return fingerprint in known or (pending is not None and pending in known)
+
+
+def _row_fingerprint(row: dict[str, str]) -> str:
+    """A fetched or PDF statement row brings its own fingerprint; an export's row is its fingerprint."""
+    return row.get("_fingerprint") or transaction_fingerprint(row)
+
+
+def _is_statement_pdf(rows: Sequence[dict[str, str]]) -> bool:
+    return bool(rows) and belfius_statements.SOURCE_COLUMN in rows[0]
+
+
+def _prepare_statement_pdf(db: sqlite3.Connection, account: Any, rows: list[dict[str, str]]) -> None:
+    """Mark the PDF statement's rows that an export or an earlier PDF already brought, and name the counterparties
+    that earlier transactions know. Does nothing for other files."""
+    if account is None or not _is_statement_pdf(rows):
+        return
+    stored = belfius_statements.StatementMatcher()
+    names: dict[str, list[str]] = {}
+    for row in db.execute(
+        f"""
+        SELECT id, booking_date, value_date, source_amount_cents, counterparty_iban, merchant, source_json,
+               {IS_FETCHED_SQL} AS fetched
+        FROM transactions WHERE account_id = ? ORDER BY id
+        """,
+        (account["id"],),
+    ):
+        if row["counterparty_iban"] and row["merchant"] and row["merchant"] not in names.setdefault(row["counterparty_iban"], []):
+            names[row["counterparty_iban"]].append(row["merchant"])
+        if not row["fetched"]:  # a fetched one is replaced by the statement's row
+            stored.add(
+                row["id"], row["booking_date"], row["value_date"], row["source_amount_cents"], json.loads(row["source_json"])
+            )
+    belfius_statements.name_counterparties(rows, names)
+    for row in rows:
+        found = stored.take(row["_booking_date"], row["_value_date"], int(row["_amount_cents"]), row)
+        row["_known"] = "" if found is None else "1"
 
 
 def _fetched_between(db: sqlite3.Connection, account_id: int, since: str, rows: list[dict[str, str]]) -> int:
@@ -603,13 +640,14 @@ def stage_import(
         account = _find_account(db, iban)
         known = _known_fingerprints(db, account)
         fill_chained_balances(db, rows, account, known)
+        _prepare_statement_pdf(db, account, rows)
         rules = {account_type: account_rules(db, account_type) for account_type in ACCOUNT_TYPES}
 
     duplicates = 0
     existing = set(known)
     for row, pending in zip(rows, pending_fingerprints(rows)):
-        fingerprint = transaction_fingerprint(row)
-        if _is_known(fingerprint, pending, existing):
+        fingerprint = _row_fingerprint(row)
+        if row.get("_known") or _is_known(fingerprint, pending, existing):
             duplicates += 1
         existing.update(item for item in (fingerprint, pending) if item)
 
@@ -729,7 +767,29 @@ def _booking_span(rows: list[dict[str, str]]) -> tuple[str, str]:
 def _replaced_transactions(
     db: sqlite3.Connection, account_id: int, rows: list[dict[str, str]], existing: set[str]
 ) -> dict[int, sqlite3.Row]:
-    """For each of an export's new rows, by index, the fetched transaction that it replaces."""
+    """For each of an export's new rows, by index, the stored transaction that it replaces: the row of a PDF
+    statement, when a CSV has the same transaction with more details, or a fetched one."""
+    from_pdf: dict[int, sqlite3.Row] = {}
+    pendings = pending_fingerprints(rows)
+    if not _is_statement_pdf(rows):
+        statements = belfius_statements.StatementMatcher()
+        for stored in db.execute(
+            f"""
+            SELECT id, booking_date, value_date, source_amount_cents, category_source, source_json FROM transactions
+            WHERE account_id = ? AND {IS_STATEMENT_PDF_SQL} ORDER BY id
+            """,
+            (account_id,),
+        ):
+            statements.add(
+                stored, stored["booking_date"], stored["value_date"], stored["source_amount_cents"],
+                json.loads(stored["source_json"]),
+            )
+        for index, (row, pending) in enumerate(zip(rows, pendings)):
+            if _is_known(transaction_fingerprint(row), pending, existing):
+                continue
+            found = statements.take(row["_booking_date"], _row_value_date(row), int(row["_amount_cents"]), row)
+            if found is not None:
+                from_pdf[index] = found
     waiting: dict[tuple[str, int], list[sqlite3.Row]] = {}
     for stored in db.execute(
         f"""
@@ -740,11 +800,13 @@ def _replaced_transactions(
     ):
         waiting.setdefault(_same_payment(stored["value_date"], stored["source_amount_cents"]), []).append(stored)
     new: dict[tuple[str, int], list[int]] = {}
-    for index, (row, pending) in enumerate(zip(rows, pending_fingerprints(rows))):
+    for index, (row, pending) in enumerate(zip(rows, pendings)):
+        if index in from_pdf or row.get("_known"):
+            continue
         payment = _same_payment(_row_value_date(row), int(row["_amount_cents"]))
-        if payment in waiting and not _is_known(transaction_fingerprint(row), pending, existing):
+        if payment in waiting and not _is_known(_row_fingerprint(row), pending, existing):
             new.setdefault(payment, []).append(index)
-    return {
+    return from_pdf | {
         indexes[i]: waiting[payment][j]
         for payment, indexes in new.items()
         for i, j in _pair_equal_payments([rows[index] for index in indexes], waiting[payment])
@@ -755,13 +817,15 @@ def _take_over(
     db: sqlite3.Connection, stored: sqlite3.Row, account_type: str, import_id: int, row: dict[str, str],
     fingerprint: str, match: Any,
 ) -> None:
-    """Turn a fetched transaction into the export's row, which has the bank's booking date, balance and texts.
+    """Turn a fetched or PDF statement's transaction into the export's row, which has the bank's booking date, balance
+    and full texts.
 
     The transaction stays the same one, with its note, follow-up and bookings. Its category changes only when a rule
-    decides it and it wasn't set by hand."""
+    decides it and it wasn't set by hand. A PDF statement's balance stays: the bank printed it, a CSV's is rebuilt."""
     db.execute(
-        """
-        UPDATE transactions SET import_id = ?, row_number = ?, booking_date = ?, balance_date = ?, balance_cents = ?,
+        f"""
+        UPDATE transactions SET import_id = ?, row_number = ?, booking_date = ?, balance_date = ?,
+               balance_cents = CASE WHEN {IS_STATEMENT_PDF_SQL} THEN balance_cents ELSE ? END,
                merchant = ?, description = ?, counterparty_iban = ?, reference = ?, source_json = ?, fingerprint = ?
         WHERE id = ?
         """,
@@ -828,9 +892,10 @@ def commit_import(
         if fetched:
             # Check again against what is stored now: an export may have been imported since the preview.
             _mark_known_fetched(db, account_id, staged["fetched"])
+        _prepare_statement_pdf(db, account, staged["rows"])  # again, against what is stored now
         replaces = {} if fetched else _replaced_transactions(db, account_id, staged["rows"], existing)
         for index, (row, pending) in enumerate(zip(staged["rows"], pending_fingerprints(staged["rows"]))):
-            fingerprint = row["_fingerprint"] if fetched else transaction_fingerprint(row)
+            fingerprint = _row_fingerprint(row)
             if row.get("_known") or _is_known(fingerprint, pending, existing):
                 duplicates += 1
                 continue

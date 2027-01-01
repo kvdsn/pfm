@@ -37,7 +37,7 @@ The whole `data/` folder is ignored by git; keep the backup folder outside the r
 Open **Accounts** and choose **Import files**. You can select several files at once:
 
 - **KBC** account CSVs and card CSVs
-- **Belfius** account CSVs and card statement PDFs
+- **Belfius** account CSVs, account statement PDFs and card statement PDFs
 - **Revolut** account statement CSVs (EUR only; pending, reverted and declined rows are skipped)
 
 The preview shows each account's new and already-imported transactions. For an account it hasn't seen before, you choose once whether it is Personal, Business or Kids. Duplicates are always skipped, so overlapping exports are fine. Belfius exports have no running balance, so the app reconstructs it from the export's final balance or from the balances it already knows.

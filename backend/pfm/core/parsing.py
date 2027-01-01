@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Optional
 
-from .card_exports import KBC_CARD_HEADER_PREFIX, Statement, parse_belfius_card_pdf, parse_kbc_card
+from . import belfius_statements
+from .card_exports import (
+    KBC_CARD_HEADER_PREFIX, Statement, is_kbc_card_statement, parse_belfius_card_pdf, parse_kbc_card, pdf_text,
+)
 from .database import parse_money
 from .revolut import REVOLUT_HEADER_PREFIX, parse_revolut
 
@@ -158,12 +161,23 @@ class ParsedExport:
 
 
 def parse_export(contents: bytes) -> ParsedExport:
-    """Parse a KBC, Belfius or Revolut account CSV, a KBC card CSV, or a Belfius card statement PDF."""
+    """Parse a KBC, Belfius or Revolut account CSV, a KBC card CSV, or a Belfius account or card statement
+    PDF."""
     if len(contents) > MAX_IMPORT_BYTES:
         raise ValueError("File exceeds the 10 MB import limit")
     if contents.startswith(b"%PDF"):
-        account, rows, statements = parse_belfius_card_pdf(contents)
-        parsed = ParsedExport(account, "Belfius", "card", rows, [], statements)
+        text = pdf_text(contents)
+        if belfius_statements.is_account_statement(text):
+            account, rows = belfius_statements.parse_account_statement(text)
+            parsed = ParsedExport(account, "Belfius", "bank", rows, [])
+        elif is_kbc_card_statement(text):
+            raise ValueError(
+                "This is a KBC card statement as PDF, which can't be imported. Download the card's transactions from "
+                "KBC as CSV and import that file."
+            )
+        else:
+            account, rows, statements = parse_belfius_card_pdf(text)
+            parsed = ParsedExport(account, "Belfius", "card", rows, [], statements)
     else:
         parsed = _parse_csv(contents)
     _number_identical_rows(parsed.rows)
@@ -261,11 +275,12 @@ def _parse_csv(contents: bytes) -> ParsedExport:
 
 def pending_fingerprints(rows: list[dict[str, str]]) -> list[Optional[str]]:
     """Per row, the fingerprint it had in an export taken before Belfius numbered it, with repeats numbered like
-    `_number_identical_rows`; None for a row without a statement or transaction number."""
+    `_number_identical_rows`; None for a row without a statement or transaction number, and for one from a PDF
+    statement, whose text differs from the export's (see `belfius_statements.StatementMatcher`)."""
     seen: dict[str, int] = {}
     fingerprints: list[Optional[str]] = []
     for row in rows:
-        if not any(row.get(column) for column in BELFIUS_STATEMENT_COLUMNS):
+        if belfius_statements.SOURCE_COLUMN in row or not any(row.get(column) for column in BELFIUS_STATEMENT_COLUMNS):
             fingerprints.append(None)
             continue
         pending = {key: value for key, value in row.items() if not key.startswith("_")}

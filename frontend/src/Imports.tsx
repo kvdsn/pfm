@@ -124,7 +124,7 @@ export function useImportFlow({
       setPreviews(remaining);
       if (imported || skipped || takenOver) {
         const copies = unsaved.length ? ` Could not save a copy in source-data of ${unsaved.join("; ")}.` : "";
-        const replaced = takenOver ? ` Replaced ${plural(takenOver, "fetched transaction")} by the bank's own data.` : "";
+        const replaced = takenOver ? ` Replaced ${plural(takenOver, "earlier transaction")} by the details in this file.` : "";
         const doubtful = unconfirmed
           ? ` ${plural(unconfirmed, "fetched transaction")} in this period ${unconfirmed === 1 ? "isn't" : "aren't"} in the file: check for doubles.`
           : "";

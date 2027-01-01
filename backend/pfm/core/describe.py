@@ -42,7 +42,8 @@ _BELFIUS_CARD = re.compile(
 # Older Belfius card lines: "DEBITMASTERCARD-BETALING [VIA Apple Pay] 08/01 SHOP  CITY ES 33,00 EUR KAART NR ... - HOLDER".
 _BELFIUS_DEBIT_MASTERCARD = re.compile(
     r"^(?:BETALING )?DEBITMASTERCARD(?:-BETALING)?(?P<wallet> VIA APPLE PAY)? \d{2}/\d{2} (?P<place>.+?) "
-    r"(?P<country>[A-Z]{2}) (?P<amount>[\d.,]+) (?P<currency>[A-Z]{3}) KAART NR [\dX ]+ - (?P<holder>[^-]+?)(?:\s+REF\..*)?$"
+    r"(?P<country>[A-Z]{2}) (?P<amount>[\d.,]+) (?P<currency>[A-Z]{3})(?: VERWERKINGSKOSTEN .+?)? KAART NR [\dX ]+ - "
+    r"(?P<holder>[^-]+?)(?: WISSELKOERS [\d.,]+)?(?:\s+REF\..*)?$"
 )
 _BELFIUS_CARD_SETTLEMENT = re.compile(r"^(?P<card>VISA|MASTERCARD) AFREKENING NUMMER (?P<number>\d+)")
 _BELFIUS_DIRECT_DEBIT = re.compile(

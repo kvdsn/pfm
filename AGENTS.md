@@ -39,7 +39,8 @@ A local-only personal finance manager: it imports bank and card exports, categor
 - **Importing and accounts:**
   - `core/parsing.py`: KBC and Belfius CSVs, and duplicate fingerprints.
   - `core/revolut.py`: Revolut, keyed as `REVOLUT-CURRENT-EUR`.
-  - `core/card_exports.py`: KBC card CSVs and Belfius PDFs.
+  - `core/card_exports.py`: KBC card CSVs and Belfius card PDFs.
+  - `core/belfius_statements.py`: Belfius account statement PDFs, and `StatementMatcher`, which recognizes their transactions in CSV rows.
   - `core/imports.py`: staging, committing and undoing imports, accounts, and the accounts overview with its balance check (`_balance_checks`).
   - `core/billit.py`: the read-only client for Billit (GET, two paths) and the mapping to KBC-shaped rows. `core/billit_texts.py` rewrites Billit's texts to the wording of the banks' exports, which rules, `describe.py` and `refresh_card_settlements` read. `stage_fetched` in `core/imports.py` stages what is new; `scripts/billit_trial.py` compares Billit with exports. `scripts/billit_documents.py` (read-only, for the skill `accountant-documents` in `.claude/skills/`) lists the quarter's business transactions without an invoice in Billit; only this script also reads `/v1/orders` and `/v1/toProcess`.
   - `core/source_files.py`: copies of imported files, in the backup folder. A failed copy is never fatal.
@@ -113,6 +114,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - **Same payment:** an export's row and a fetched transaction are the same when value date and amount match, counted one by one. An account linked to Billit through both CODA and PSD2 can have a payment there twice, so equal payments of two links count once unless they clearly name different payees (`_merge_links`). An export takes them over in place (`_take_over`: same id, note and manual category) and moves them to its own import.
   - **Balances** are derived: after every commit and undo, `_chain_fetched_balances` puts them in a gap between two exports or after the last one, and sets their booking date and balance from that. `CHAIN_ORDER_SQL` puts them after an export's rows of the same day.
   - **Equal payments** are paired by counterparty first (`_pair_equal_payments`), but a different account number never rules a pair out.
+- **Belfius statement PDFs** have the fingerprint `belfius-pdf:<closing date>:<statement>:<number>`. Their rows count as an export's. An import of the PDF skips what a CSV has (`_prepare_statement_pdf`); a later CSV takes its rows over in place, and their printed balance stays (`_take_over`).
 - **Card statements** replace the settlement that paid them (`replaced_by_statement_id`).
 - **Soft delete:** removed transactions get `deleted_at`. Statement totals still count them.
 - **Notes and follow-ups** never change a category or a total. Undo import hard-deletes them, hence its warning.

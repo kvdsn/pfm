@@ -140,21 +140,30 @@ def _statement_day(day: int, month: int, period_end: date) -> date:
     return candidate if candidate <= period_end + timedelta(days=31) else date(period_end.year - 1, month, day)
 
 
-def parse_belfius_card_pdf(contents: bytes) -> tuple[str, list[dict[str, str]], list[Statement]]:
-    """Parse a Belfius credit card statement ("uitgavenstaat") PDF."""
+def pdf_text(contents: bytes) -> str:
     try:
         from pypdf import PdfReader
     except ImportError as error:  # pragma: no cover - dependency is in requirements.txt
         raise ValueError("Reading PDF statements requires the pypdf package") from error
     try:
-        text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(contents)).pages)
+        return "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(contents)).pages)
     except Exception as error:
         raise ValueError(f"Could not read the PDF: {error}") from error
+
+
+def is_kbc_card_statement(text: str) -> bool:
+    return "KBC" in text and re.search(r"Billing statement number|Nummer uitgavenstaat", text, re.I) is not None
+
+
+def parse_belfius_card_pdf(text: str) -> tuple[str, list[dict[str, str]], list[Statement]]:
+    """Parse the text of a Belfius credit card statement ("uitgavenstaat") PDF."""
     reference = re.search(r"Klantenreferentie (\d+)", text)
     closing = re.search(r"Afsluitingsdatum (\d{2}/\d{2}/\d{4})", text)
     debit = re.search(r"Datum van debet (\d{2}/\d{2}/\d{4})", text)
     if not (reference and closing and debit and "UITGAVENSTAAT" in text):
-        raise ValueError("PDF is not a Belfius credit card statement")
+        raise ValueError(
+            "This PDF is not a Belfius account or card statement. For other accounts and cards, import the bank's CSV export."
+        )
     period_end = datetime.strptime(closing.group(1), "%d/%m/%Y").date()
     statement = Statement(period_end.isoformat(), _iso(debit.group(1)))
 
