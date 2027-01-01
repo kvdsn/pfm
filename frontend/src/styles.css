@@ -562,6 +562,8 @@ button.plan-tile:focus-visible { outline: 2px solid var(--accent); outline-offse
 .plan-table tr.plan-booked td.numeric.negative, .plan-table tr.plan-booked td.numeric.positive { color: var(--muted); }
 .plan-form { margin-top: 8px; max-width: 760px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .child-support-form { grid-template-columns: minmax(0, 1fr); }
+.child-support-form .plan-buffer .plan-buffer-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-items: start; }
+.child-support-form .plan-buffer .plan-buffer-row > .btn { align-self: end; justify-self: start; }
 .plan-form > .plan-check, .plan-form > fieldset, .plan-form > .muted, .plan-form > .plan-roles, .plan-form > .recurring-error, .plan-form > .plan-actions { grid-column: 1 / -1; }
 .plan-form > .muted { margin: 0; font-size: var(--text-sm); }
 .plan-form label > .muted { font-size: var(--text-sm); }
