@@ -313,6 +313,8 @@ export type RecurringItem = {
   flags: RecurringFlag[];
   linked: { id: number; account_type: AccountType; merchant: string; kind: string } | null;
   note: string;
+  /** Only payments whose text contains this are followed; empty follows every payment of the merchant and kind. */
+  match_text: string;
 };
 
 export type RecurringList = {

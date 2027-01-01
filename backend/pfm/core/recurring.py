@@ -82,6 +82,21 @@ def _now() -> str:
 
 # --- Detection ---------------------------------------------------------------------------
 
+def match_key(text: str) -> str:
+    """A text as `match_text` is compared: ignoring case and repeated spaces."""
+    return " ".join(text.split()).casefold()
+
+
+def payment_text(texts: dict[str, str]) -> str:
+    """The bank's own texts of a transaction, in which an item's `match_text` is looked for."""
+    return match_key(f"{texts['description']} {texts['memo']}")
+
+
+def follows(row: Union[sqlite3.Row, dict[str, Any]], transaction: dict[str, Any]) -> bool:
+    """Whether an item follows a transaction of its group: one from its start date on that contains its text."""
+    return transaction["date"].isoformat() >= row["start_date"] and match_key(row["match_text"]) in transaction["text"]
+
+
 def _load_groups(db: sqlite3.Connection, account_type: str) -> tuple[dict[tuple[str, str], list[dict[str, Any]]], dict[int, str], int]:
     """The entity's countable transactions by alike key (newest first), the category names, and Uncategorized's id."""
     categories = {row["id"]: row["name"] for row in db.execute(
@@ -106,7 +121,7 @@ def _load_groups(db: sqlite3.Connection, account_type: str) -> tuple[dict[tuple[
         category_id = row["category_id"] if row["category_id"] != uncategorized else None
         groups.setdefault(_alike_key(texts), []).append({
             "date": date.fromisoformat(row["booking_date"]), "cents": int(row["amount_cents"]),
-            "category_id": category_id, "merchant": texts["merchant"],
+            "category_id": category_id, "merchant": texts["merchant"], "text": payment_text(texts),
         })
     return groups, categories, uncategorized
 
@@ -272,7 +287,7 @@ def _item(
     day_of_month: Optional[int], category_id: Optional[int], categories: dict[int, str],
     schedule: list[tuple[str, int]], start: date, end: Optional[date], note: str,
     transactions: list[dict[str, Any]], occurrences: list[dict[str, Any]], flags: list[str],
-    linked: Optional[dict[str, Any]], today: date,
+    linked: Optional[dict[str, Any]], today: date, match_text: str = "",
 ) -> dict[str, Any]:
     """The API shape of a confirmed, ignored or candidate payment, from its transactions and stored values."""
     cents = _current_cents(schedule, today)
@@ -299,6 +314,7 @@ def _item(
         "flags": flags,
         "linked": linked,
         "note": note,
+        "match_text": match_text,
         "_cents": _monthly_cents(cents, cadence),
     }
 
@@ -331,7 +347,7 @@ def _stored_item(
 ) -> dict[str, Any]:
     start = date.fromisoformat(row["start_date"])
     end = date.fromisoformat(row["end_date"]) if row["end_date"] else None
-    transactions = [t for t in groups.get((row["merchant_key"], row["kind"]), []) if t["date"] >= start]
+    transactions = [t for t in groups.get((row["merchant_key"], row["kind"]), []) if follows(row, t)]
     occurrences = _occurrences(transactions)
     flags: list[str] = []
     item = _item(
@@ -339,6 +355,7 @@ def _stored_item(
         cadence=row["cadence"], day_of_month=row["day_of_month"], category_id=row["category_id"],
         categories=categories, schedule=schedule, start=start, end=end, note=row["note"],
         transactions=transactions, occurrences=occurrences, flags=flags, linked=linked, today=today,
+        match_text=row["match_text"],
     )
     if row["status"] == "confirmed":
         if occurrences:
@@ -542,13 +559,14 @@ def confirm_recurring(
 def add_recurring(
     database_path: Path, account_type: str, merchant: str, cadence: str, amount: Union[str, int, float], start_date: str, *,
     day_of_month: Optional[int] = None, end_date: Optional[str] = None, category_id: Optional[int] = None,
-    note: Optional[str] = None, kind: str = "", today: Optional[date] = None,
+    note: Optional[str] = None, kind: str = "", match_text: str = "", today: Optional[date] = None,
 ) -> dict[str, Any]:
     """Add a confirmed recurring payment by hand, for one detection doesn't suggest.
 
     It follows the transactions of its merchant and `kind`, like a confirmed suggestion: they set its next
     date and history and leave the baselines. With a kind, that group must exist (`recurring_groups`);
-    without one, it follows the merchant's transactions that have no kind, if any.
+    without one, it follows the merchant's transactions that have no kind, if any. `match_text` narrows that
+    to the transactions containing it, for a payee that is paid for several things.
     """
     require_account_type(account_type)
     _check_cadence(cadence)
@@ -577,12 +595,13 @@ def add_recurring(
         cursor = db.execute(
             """
             INSERT INTO recurring_items(account_type, merchant, merchant_key, kind, status, cadence,
-                day_of_month, category_id, start_date, end_date, note, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?)
+                day_of_month, category_id, start_date, end_date, note, match_text, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 account_type, name, name.casefold(), kind, cadence, day_of_month if day_of_month is not None else start.day,
-                category_id, start.isoformat(), end.isoformat() if end else None, note or "", stamp, stamp,
+                category_id, start.isoformat(), end.isoformat() if end else None, note or "",
+                " ".join(match_text.split()), stamp, stamp,
             ),
         )
         db.execute(
@@ -649,6 +668,8 @@ def update_recurring(
             values["end_date"] = _parse_date(changes["end_date"], "End date").isoformat() if changes["end_date"] else None
         if "note" in changes:
             values["note"] = changes["note"] or ""
+        if "match_text" in changes:
+            values["match_text"] = " ".join((changes["match_text"] or "").split())
         start = values.get("start_date", row["start_date"])
         end = values.get("end_date", row["end_date"])
         if end is not None and end < start:

@@ -17,6 +17,7 @@ from backend.pfm.core.child_support import (
     parse_health_index,
 )
 from backend.pfm.core.database import format_money
+from tests.test_core import make_csv, transaction
 from tests.test_forecast import PERSONAL, TODAY, ForecastFixture
 
 # core.child_support is the endpoint function and shadows this module in the package namespace,
@@ -404,6 +405,52 @@ class ForecastTests(ChildSupportFixture):
         rows = {row["month"]: row["actual"] for row in self.schedule()["months"]}
         self.assertEqual((rows["2026-07"][0]["flag"], rows["2026-08"][0]["flag"]), ("unpaid", "unpaid"))
 
+
+
+class SharedPayeeTests(ChildSupportFixture):
+    """A payee paid for several things: only the payments containing the item's text belong to it."""
+
+    def setUp(self):
+        super().setUp()
+        payments = []
+        for month in range(3, 11):
+            payments += [(f"01/{month:02d}/2026", -250, "Child  support"), (f"12/{month:02d}/2026", -40, "Shared shopping")]
+        rows = [
+            transaction(PERSONAL, day, f"{amount},00", f"{1000 - number},00", "Co-parent", text)
+            for number, (day, amount, text) in enumerate(payments)
+        ]
+        preview = core.stage_import(self.database, "export.csv", make_csv(list(reversed(rows))).encode(), self.staging)
+        core.commit_import(self.database, preview["token"], "personal", self.staging)
+        with core.connect(self.database) as db:
+            db.execute("UPDATE transactions SET category_id = ?", (self.cat["personal", "Groceries"],))
+
+    def follow(self, match_text="child SUPPORT"):
+        return core.add_recurring(
+            self.database, "personal", "Co-parent", "monthly", -250, "2026-03-01", day_of_month=1,
+            category_id=self.cat["personal", "Groceries"], match_text=match_text, today=TODAY,
+        )
+
+    def test_the_item_follows_only_its_payments_and_the_rest_stays_in_the_baseline(self):
+        self.assertEqual([(l["source"], l["amount"]) for l in self.lines("personal", "2026-11")], [("baseline", "-290.00")])
+        item = self.follow()
+        self.assertEqual((item["match_text"], item["last_date"], item["next_date"]), ("child SUPPORT", "2026-10-01", "2026-11-01"))
+        self.assertEqual(item["history"][-1]["amount"], "-250.00")
+        found = sorted((l["source"], l["amount"]) for l in self.lines("personal", "2026-11"))
+        self.assertEqual(found, [("baseline", "-40.00"), ("recurring", "-250.00")])
+
+    def test_without_a_text_it_follows_the_whole_group_and_the_text_can_change(self):
+        item = self.follow("")
+        self.assertEqual(item["last_date"], "2026-10-12")
+        self.assertEqual([l["source"] for l in self.lines("personal", "2026-11")], ["recurring"])
+        changed = core.update_recurring(self.database, "personal", item["id"], {"match_text": " Child support "}, TODAY)
+        self.assertEqual((changed["match_text"], changed["last_date"]), ("Child support", "2026-10-01"))
+
+    def test_actuals_count_only_the_matching_payments(self):
+        core.add_base(self.database, "2026-09", {self.payee["id"]: 250}, "2026-08", index_every=3)
+        core.update_payee(self.database, self.payee["id"], {"recurring_item_id": self.follow()["id"]})
+        actual = self.month("2026-09")["actual"][0]
+        self.assertEqual((actual["expected"], actual["actual"], actual["flag"]), ("250.00", "250.00", None))
+        self.assertEqual(self.lines("personal", "2026-11", "recurring")[0]["amount"], "-250.00")
 
 if __name__ == "__main__":
     unittest.main()

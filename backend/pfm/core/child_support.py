@@ -21,7 +21,7 @@ from typing import Any, Optional, Union
 
 from .database import connect, format_money, parse_money
 from .forecast_settings import load_settings
-from .recurring import _load_groups
+from .recurring import _load_groups, follows
 
 # Statbel's open-data file "CPI All base years" (consumer price index and health index): a ZIP
 # holding one pipe-delimited text file, one row per month and base year. See statbel.fgov.be,
@@ -504,7 +504,7 @@ def _actuals(
         items = {
             row["id"]: row
             for row in db.execute(
-                f"SELECT id, merchant_key, kind, start_date FROM recurring_items WHERE id IN ({marks})",
+                f"SELECT id, merchant_key, kind, start_date, match_text FROM recurring_items WHERE id IN ({marks})",
                 ids,
             )
         }
@@ -514,10 +514,9 @@ def _actuals(
         item = items.get(payee["recurring_item_id"])
         if item is None:
             continue
-        start = date.fromisoformat(item["start_date"])
         sums: dict[str, int] = {}
         for transaction in groups.get((item["merchant_key"], item["kind"]), []):
-            if transaction["date"] < start:
+            if not follows(item, transaction):
                 continue
             key = transaction["date"].strftime("%Y-%m")
             sums[key] = sums.get(key, 0) + transaction["cents"]

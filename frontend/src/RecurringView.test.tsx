@@ -39,7 +39,7 @@ const item = (overrides: Partial<RecurringItem>): RecurringItem => ({
   occurrences: 12,
   flags: [],
   linked: null,
-  note: "",
+  note: "", match_text: "",
   ...overrides,
 });
 
@@ -145,7 +145,7 @@ describe("RecurringView", () => {
       category_id: 41,
       start_date: "2025-01-03",
       end_date: null,
-      note: "",
+      note: "", match_text: "",
       amounts: [
         { effective_date: "2025-01-03", amount: "-145.00" },
         { effective_date: "2026-01-03", amount: "-170,00" },
@@ -217,7 +217,7 @@ describe("RecurringView", () => {
       method: "POST",
       json: {
         account_type: "personal", merchant: "Kids top-up", kind: "", cadence: "monthly", amount: "-400",
-        start_date: "2026-11-01", end_date: null, day_of_month: null, category_id: 42, note: "",
+        start_date: "2026-11-01", end_date: null, day_of_month: null, category_id: 42, note: "", match_text: "",
       },
     });
     // The new payment is selected and editable.
@@ -269,11 +269,12 @@ describe("RecurringView", () => {
     expect(within(pane).getByLabelText("Start date")).toHaveValue("2026-08-04");
     expect(within(pane).getByLabelText("Day of month")).toHaveValue(7);
     fireEvent.change(within(pane).getByLabelText("End date"), { target: { value: "2030-07-07" } });
+    fireEvent.change(within(pane).getByLabelText(/Only payments containing/), { target: { value: " lease " } });
     fireEvent.click(within(pane).getByRole("button", { name: "Add payment" }));
     await waitFor(() => expect(calls("POST")).toHaveLength(1));
     expect(calls("POST")[0][1].json).toMatchObject({
       merchant: "KBC", kind: "Lease payment", amount: "-455.50", start_date: "2026-08-04", end_date: "2030-07-07",
-      day_of_month: 7, category_id: 42,
+      day_of_month: 7, category_id: 42, match_text: "lease",
     });
   });
 });

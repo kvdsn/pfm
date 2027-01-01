@@ -59,6 +59,7 @@ type Draft = {
   start: string;
   end: string;
   note: string;
+  matchText: string;
   linkId: string;
 };
 
@@ -70,6 +71,7 @@ const draftOf = (item: RecurringItem): Draft => ({
   start: item.start_date,
   end: item.end_date ?? "",
   note: item.note,
+  matchText: item.match_text,
   linkId: item.linked ? String(item.linked.id) : "",
 });
 
@@ -148,6 +150,10 @@ function ConfirmedForm({
           <input type="date" value={draft.end} onChange={(event) => change({ end: event.target.value })} />
         </label>
       </div>
+      <label>Only payments containing
+        <input type="text" placeholder="Empty: all of them" value={draft.matchText} onChange={(event) => change({ matchText: event.target.value })} />
+        <span className="muted">For a payee you pay for several things: a text in the bank's description, such as “rent”.</span>
+      </label>
       <label>Note
         <textarea rows={2} value={draft.note} onChange={(event) => change({ note: event.target.value })} />
       </label>
@@ -196,6 +202,7 @@ type NewPayment = {
   end: string;
   categoryId: string;
   note: string;
+  matchText: string;
 };
 
 /** The form for a payment added by hand, such as one that varies too much to be suggested. */
@@ -210,7 +217,7 @@ function AddForm({
   onCancel: () => void;
 }) {
   const [payment, setPayment] = useState<NewPayment>(() => ({
-    group: null, name: "", cadence: "monthly", amount: "", day: "", start: localToday(), end: "", categoryId: "", note: "",
+    group: null, name: "", cadence: "monthly", amount: "", day: "", start: localToday(), end: "", categoryId: "", note: "", matchText: "",
   }));
   const change = (patch: Partial<NewPayment>) => setPayment((current) => ({ ...current, ...patch }));
   const [groups, setGroups] = useState<TransactionGroup[]>([]);
@@ -254,6 +261,12 @@ function AddForm({
         </datalist>
         <span className="muted">Its payments then set the next date, and leave the category's usual monthly amount, so nothing counts twice.</span>
       </label>
+      {payment.group && (
+        <label>Only payments containing
+          <input type="text" placeholder="Empty: all of them" value={payment.matchText} onChange={(event) => change({ matchText: event.target.value })} />
+          <span className="muted">For a payee you pay for several things: a text in the bank's description, such as “rent”.</span>
+        </label>
+      )}
       <label>Name
         <input type="text" value={payment.name} disabled={payment.group !== null} onChange={(event) => change({ name: event.target.value })} />
       </label>
@@ -466,6 +479,7 @@ export function RecurringView({
           day_of_month: payment.day === "" ? null : Number(payment.day),
           category_id: payment.categoryId === "" ? null : Number(payment.categoryId),
           note: payment.note,
+          match_text: payment.group ? payment.matchText.trim() : "",
         },
       });
       setAdding(false);
@@ -486,6 +500,7 @@ export function RecurringView({
           start_date: draft.start,
           end_date: draft.end === "" ? null : draft.end,
           note: draft.note,
+          match_text: draft.matchText.trim(),
           amounts: draft.amounts.map((entry) => ({ effective_date: entry.date, amount: entry.amount })),
         },
       });

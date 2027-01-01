@@ -29,7 +29,7 @@ from .forecast_settings import (
     working_days,
 )
 from .planned import load_planned
-from .recurring import PERIOD_MONTHS, _add_months, _round_half_away, confirmed_items, scheduled_cents
+from .recurring import PERIOD_MONTHS, _add_months, _round_half_away, confirmed_items, follows, payment_text, scheduled_cents
 from .reimbursements import load_open_claims, load_repayment_ids
 from .reports import COUNTED_SQL, _account_balances, report_flow_type
 from .rules import transaction_texts
@@ -128,6 +128,7 @@ def _load_transactions(db: Any, account_type: str, uncategorized: int) -> list[d
         transactions.append({
             "id": row["id"], "date": date.fromisoformat(row["booking_date"]), "cents": int(row["amount_cents"]),
             "category_id": row["category_id"] or uncategorized, "merchant": texts["merchant"], "key": _alike_key(texts),
+            "text": payment_text(texts),
         })
     return transactions
 
@@ -445,17 +446,17 @@ def _yearly_base(by_month: dict[int, list[dict[str, Any]]], end: int, first: int
 
 
 def _baseline_index(context: _Context, entity: str) -> _Index:
-    """Counted transactions minus closed and role categories and minus confirmed recurring items' groups."""
+    """Counted transactions minus closed and role categories and minus what confirmed recurring items follow."""
     data = context.entities[entity]
     skipped = set(context.settings["closed_categories"][entity]) | {
         cid for role, cid in context.settings["roles"].items() if cid is not None and ROLES[role][0] == entity
     }
-    starts = {item["_key"]: date.fromisoformat(item["start_date"]) for item in data.items}
+    items = {item["_key"]: item for item in data.items}
     by_category: dict[int, dict[int, list[dict[str, Any]]]] = {}
     for transaction in data.transactions:
-        start = starts.get(transaction["key"])
+        item = items.get(transaction["key"])
         if (transaction["category_id"] in skipped or transaction["id"] in context.repayments.get(entity, ())
-                or (start is not None and transaction["date"] >= start)):
+                or (item is not None and follows(item, transaction))):
             continue
         by_category.setdefault(transaction["category_id"], {}).setdefault(_index(transaction["date"]), []).append(transaction)
     first = _index(data.transactions[0]["date"]) if data.transactions else None

@@ -1,13 +1,28 @@
 import unittest
 from datetime import date
+from importlib import import_module
+from unittest.mock import patch
 
 from backend.pfm import core
 from tests.test_forecast import BUSINESS, PERSONAL, TODAY, ForecastFixture
 
 
+REIMBURSEMENTS = import_module("backend.pfm.core.reimbursements")
+
+
+class FixedDate(date):
+    @classmethod
+    def today(cls):
+        return TODAY
+
+
 class ReimbursementFixture(ForecastFixture):
     def setUp(self):
         super().setUp()
+        # The endpoints use the real date; "this year" and the candidates' age need the fixture's.
+        fixed = patch.object(REIMBURSEMENTS, "date", FixedDate)
+        fixed.start()
+        self.addCleanup(fixed.stop)
         # Both accounts must exist for the transfers' counterparties to be recognized.
         self.add(BUSINESS, "business", "Start", [(date(2026, 1, 5), 1000.0, 1000.0)])
         self.add(PERSONAL, "personal", "Start", [(date(2026, 1, 5), 100.0, 100.0)])

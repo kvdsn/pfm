@@ -71,6 +71,7 @@ How the app behaves, in more detail than the README. [CATEGORIZATION_RULES.md](C
   | Yearly | at least 2 | 330–400 days |
 - **Amount:** amounts form runs within 10% (at least €2) of the run's median. A single payment between two runs at the same level is skipped as a one-off. A yearly payment needs one amount, unless it is a direct debit.
 - **Stopped:** a payment whose latest occurrence is more than 1.5 periods old isn't suggested.
+- **Only payments containing:** a confirmed payment can follow just the payments whose bank text contains a text you enter (ignoring case), for a payee you pay for several things. The payee's other payments then stay in the category's usual monthly amount. A merchant and kind still have one recurring payment.
 - **Stored decisions:** only your decisions are stored: confirmed or ignored payments, and their amount schedules. A confirmed payment can be linked to one in another entity, such as Kids top-ups paid from Personal.
 
 ## Forecast

@@ -54,7 +54,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `core/budgets.py`: yearly category budgets.
 - **`core/reports.py`:** the yearly report, balance history, own-transfer detection (`OWN_TRANSFER_SQL`, `COUNTED_SQL`), and the chain order of an account's rows (`CHAIN_ROWS_SQL`, `CHAIN_ORDER_SQL`).
 - **Forecasting:**
-  - `core/recurring.py`: recurring payment detection and the stored decisions.
+  - `core/recurring.py`: recurring payment detection and the stored decisions. `follows` decides which transactions an item follows (group, start date, `match_text`); every caller uses it.
   - `core/forecast.py`: the forecast for all entities at once, the backtest and the consulting check.
   - `core/forecast_settings.py`: settings (defaults resolved at read time), salary, day rates, days off, and the Belgian calendar.
   - `core/forecast_history.py`: the monthly forecast snapshots (taken by `GET /api/forecast`) and the forecast-vs-reality comparison.

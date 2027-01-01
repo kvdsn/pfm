@@ -132,6 +132,7 @@ class RecurringManual(BaseModel):
     category_id: Optional[int] = None
     note: Optional[str] = None
     kind: str = ""
+    match_text: str = Field(default="", max_length=200)
 
 
 class RecurringAmountInput(BaseModel):
@@ -148,6 +149,7 @@ class RecurringUpdate(BaseModel):
     start_date: Optional[str] = None
     end_date: Optional[str] = None  # null clears it
     note: Optional[str] = None
+    match_text: Optional[str] = Field(default=None, max_length=200)
     amounts: Optional[list[RecurringAmountInput]] = None
 
 
@@ -621,7 +623,7 @@ def create_app(database_path: Optional[Path] = None, frontend_dist: Path = FRONT
         return core.add_recurring(
             database_path, payload.account_type, payload.merchant, payload.cadence, payload.amount, payload.start_date,
             day_of_month=payload.day_of_month, end_date=payload.end_date, category_id=payload.category_id,
-            note=payload.note, kind=payload.kind,
+            note=payload.note, kind=payload.kind, match_text=payload.match_text,
         )
 
     @app.get("/api/recurring/groups")

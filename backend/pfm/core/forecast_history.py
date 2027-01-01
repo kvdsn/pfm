@@ -30,7 +30,7 @@ from .forecast import (
     _round_cents,
     _run_backtests,
 )
-from .recurring import _round_half_away
+from .recurring import _round_half_away, match_key
 from .reports import _account_balances, report_flow_type
 
 logger = logging.getLogger("pfm")
@@ -437,15 +437,15 @@ class _Hints:
         if self.item_keys is None:
             with connect(self.database_path) as db:
                 self.item_keys = {
-                    r["id"]: (r["merchant_key"], r["kind"])
-                    for r in db.execute("SELECT id, merchant_key, kind FROM recurring_items WHERE account_type = ?", (self.entity,))
+                    r["id"]: ((r["merchant_key"], r["kind"]), match_key(r["match_text"]))
+                    for r in db.execute("SELECT id, merchant_key, kind, match_text FROM recurring_items WHERE account_type = ?", (self.entity,))
                 }
         found = []
         for item_id, expected in planned.items():
-            item_key = self.item_keys.get(item_id)
-            if item_key is None:
+            if item_id not in self.item_keys:
                 continue
-            paid = sum(t["cents"] for t in self.transactions.get((month.month, key), []) if t["key"] == item_key)
+            item_key, text = self.item_keys[item_id]
+            paid = sum(t["cents"] for t in self.transactions.get((month.month, key), []) if t["key"] == item_key and text in t["text"])
             if abs(paid - expected) > TOLERANCE_CENTS:
                 found.append((-abs(paid - expected), item_id))
         return min(found)[1] if found else None

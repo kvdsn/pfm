@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS recurring_items (
     end_date TEXT,
     note TEXT NOT NULL DEFAULT '',
     linked_item_id INTEGER REFERENCES recurring_items(id) ON DELETE SET NULL,
+    match_text TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE(account_type, merchant_key, kind)
@@ -309,6 +310,10 @@ ADDED_COLUMNS = {
     "planned_items": {
         "dividend_group": "INTEGER",
         "transaction_id": "INTEGER REFERENCES transactions(id) ON DELETE SET NULL",
+    },
+    # Narrows the payments an item follows to those whose text contains this; empty follows the whole group.
+    "recurring_items": {
+        "match_text": "TEXT NOT NULL DEFAULT ''",
     },
     # How many months an indexed child support amount stays the same; bases saved before it are monthly.
     "child_support_bases": {
