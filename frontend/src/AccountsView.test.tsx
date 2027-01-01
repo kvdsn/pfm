@@ -70,12 +70,13 @@ describe("import status", () => {
     apiMock.mockImplementation(async () => [
       account(1, { import_status: importStatus({ ok: true, reason: "complete", covered: "2026-10-11" }) }),
       account(2, { import_status: importStatus({}) }),
-      account(3, { kind: "card", bank: "Belfius", import_status: importStatus({ reason: "unpaid" }) }),
+      account(3, { kind: "card", bank: "Belfius", last_date: "2026-08-01", import_status: importStatus({ reason: "unpaid" }) }),
     ]);
     renderView();
     expect(await screen.findByText("Up to date")).toBeInTheDocument();
     expect(screen.getAllByText("Import due")).toHaveLength(2);
     expect(screen.getByText("Complete until 2026-09-12. Import a CSV from KBC")).toBeInTheDocument();
+    expect(screen.queryByText(/days ago/)).not.toBeInTheDocument();
     expect(screen.getByText(/A newer statement was paid/)).toBeInTheDocument();
     expect(screen.getByText(/1 of 3 accounts and cards are up to date, 2 still need an import/)).toBeInTheDocument();
   });
@@ -100,7 +101,7 @@ describe("AccountsView", () => {
     expect(rows[1].textContent).toContain("2025-01-03");
     expect(rows[1].textContent).toContain("2026-10-10");
     expect(rows[1].textContent).toContain("€ 1.234,50");
-    expect(rows[1].textContent).toContain(new Date("2026-10-12T09:30:00").toLocaleString());
+    expect(within(rows[1]).getByTitle(`Last import ${new Date("2026-10-12T09:30:00").toLocaleString()}`)).toBeInTheDocument();
     expect(rows[2].textContent).toContain("Belfius · card");
     expect(rows[2].textContent).toContain("—");
     expect(rows[4].textContent).not.toContain("days ago");

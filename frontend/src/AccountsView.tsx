@@ -144,7 +144,7 @@ const monthName = (month: string) =>
   new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleString("en", { month: "long" });
 
 /** What an account's import status means, and what to do when something is still missing. */
-export function importStatusText(account: AccountOverview, status: ImportStatus): string {
+export function importStatusText(account: AccountOverview, status: ImportStatus, canFetch = false): string {
   switch (status.reason) {
     case "complete": return `Complete until ${status.covered}`;
     case "statement": return `Statement of ${status.covered} is in; next closes ${status.next}`;
@@ -153,18 +153,18 @@ export function importStatusText(account: AccountOverview, status: ImportStatus)
     case "statement_due": return status.covered
       ? `Last statement ${status.covered}. Import a newer PDF, or the Belfius account first`
       : "Import the latest statement PDF from Belfius";
-    default: return `${status.covered ? `Complete until ${status.covered}. ` : ""}Import a ${account.kind === "card" ? "card CSV" : "CSV"} from ${account.bank}`;
+    default: return `${status.covered ? `Complete until ${status.covered}. ` : ""}${canFetch && account.imports?.some((record) => record.filename.startsWith("Billit ")) ? "Fetch transactions or import" : "Import"} a ${account.kind === "card" ? "card CSV" : "CSV"} from ${account.bank}`;
   }
 }
 
-function ImportStatusCell({ account }: { account: AccountOverview }) {
+function ImportStatusCell({ account, canFetch }: { account: AccountOverview; canFetch: boolean }) {
   const status = account.import_status;
   const title = account.last_import_at ? `Last import ${new Date(account.last_import_at).toLocaleString()}` : "No imports";
   if (!status) return <td title={title}>—</td>;
   return (
     <td title={title} className="import-status">
       <span className={`badge ${status.ok ? "good" : "warn"}`}>{status.ok ? "Up to date" : "Import due"}</span>
-      <span className="muted small import-status-detail">{importStatusText(account, status)}</span>
+      <span className="import-status-detail">{importStatusText(account, status, canFetch)}</span>
     </td>
   );
 }
@@ -355,13 +355,13 @@ export function AccountsView({
                       <td className="nowrap">{account.first_date ?? "—"}</td>
                       <td>
                         <span className="nowrap">{account.last_date ?? "—"}</span>
-                        {age > STALE_AFTER_DAYS && <span className="muted small stale-age"> {age} days ago</span>}
+                        {!account.import_status && age > STALE_AFTER_DAYS && <span className="muted small stale-age"> {age} days ago</span>}
                       </td>
                       <td className="numeric">
                         {money(account.latest_balance)}
                         {account.balance_check?.gaps.length ? <span className="plan-warning" title="Transactions may be missing"> !</span> : null}
                       </td>
-                      <ImportStatusCell account={account} />
+                      <ImportStatusCell account={account} canFetch={canFetch} />
                     </tr>
                   );
                 }),
