@@ -31,6 +31,7 @@ PREVIEW_ROWS = 10
 # How far before the last export a fetch looks back, to recognize what is already there.
 FETCH_OVERLAP = timedelta(days=15)
 IS_FETCHED_SQL = f"fingerprint LIKE '{billit.FINGERPRINT_PREFIX}%'"
+OLDEST_FIRST_SQL = "booking_date, import_id, row_number DESC"
 IS_STATEMENT_PDF_SQL = f"fingerprint LIKE '{belfius_statements.FINGERPRINT_PREFIX}%'"
 
 
@@ -271,7 +272,7 @@ def _prepare_statement_pdf(db: sqlite3.Connection, account: Any, rows: list[dict
         f"""
         SELECT id, booking_date, value_date, source_amount_cents, counterparty_iban, merchant, source_json,
                {IS_FETCHED_SQL} AS fetched
-        FROM transactions WHERE account_id = ? ORDER BY id
+        FROM transactions WHERE account_id = ? ORDER BY {OLDEST_FIRST_SQL}
         """,
         (account["id"],),
     ):
@@ -282,9 +283,37 @@ def _prepare_statement_pdf(db: sqlite3.Connection, account: Any, rows: list[dict
                 row["id"], row["booking_date"], row["value_date"], row["source_amount_cents"], json.loads(row["source_json"])
             )
     belfius_statements.name_counterparties(rows, names)
-    for row in rows:
+    for row in reversed(rows):  # oldest first: of equal payments, an export made earlier has the first ones
         found = stored.take(row["_booking_date"], row["_value_date"], int(row["_amount_cents"]), row)
         row["_known"] = "" if found is None else "1"
+
+
+def _statement_pdf_rows(
+    db: sqlite3.Connection, account_id: int, rows: list[dict[str, str]], existing: Any
+) -> dict[int, sqlite3.Row]:
+    """For each of a CSV's new rows, by index, the stored row of a PDF statement that is the same transaction."""
+    if _is_statement_pdf(rows):
+        return {}
+    statements = belfius_statements.StatementMatcher()
+    for stored in db.execute(
+        f"""
+        SELECT id, booking_date, value_date, source_amount_cents, balance_cents, category_source, source_json, fingerprint
+        FROM transactions WHERE account_id = ? AND {IS_STATEMENT_PDF_SQL} ORDER BY {OLDEST_FIRST_SQL}
+        """,
+        (account_id,),
+    ):
+        statements.add(
+            stored, stored["booking_date"], stored["value_date"], stored["source_amount_cents"],
+            json.loads(stored["source_json"]),
+        )
+    found: dict[int, sqlite3.Row] = {}
+    for index, (row, pending) in reversed(list(enumerate(zip(rows, pending_fingerprints(rows))))):  # oldest first
+        if _is_known(transaction_fingerprint(row), pending, existing):
+            continue
+        stored = statements.take(row["_booking_date"], _row_value_date(row), int(row["_amount_cents"]), row)
+        if stored is not None:
+            found[index] = stored
+    return found
 
 
 def _fetched_between(db: sqlite3.Connection, account_id: int, since: str, rows: list[dict[str, str]]) -> int:
@@ -316,6 +345,12 @@ def fill_chained_balances(
         row.pop("_chain_anchor", None)
     if account is None:
         return
+    # The balances that a PDF statement printed for these rows are certain, also where rows are missing in between.
+    printed = {
+        rows[index]["_row_number"]: int(stored["balance_cents"])
+        for index, stored in _statement_pdf_rows(db, int(account["id"]), rows, known).items()
+        if stored["balance_cents"] is not None
+    }
     oldest_first = sorted(
         zip(rows, pending_fingerprints(rows)), key=lambda pair: int(pair[0]["_row_number"]), reverse=True
     )
@@ -333,6 +368,7 @@ def fill_chained_balances(
     if anchor is not None:
         balance = int(anchor["balance_cents"]) - int(anchor["amount_cents"])
         for row, _ in reversed(oldest_first):
+            balance = printed.get(row["_row_number"], balance)
             row["_balance_cents"] = str(balance)
             balance -= int(row["_amount_cents"])
         return
@@ -352,6 +388,7 @@ def fill_chained_balances(
     for row, pending in oldest_first:
         fingerprint = transaction_fingerprint(row)
         stored = known.get(fingerprint) if fingerprint in known else known.get(pending) if pending else None
+        stored = printed.get(row["_row_number"], stored)
         if stored is not None:
             running = stored
         elif running is not None:
@@ -769,31 +806,12 @@ def _replaced_transactions(
 ) -> dict[int, sqlite3.Row]:
     """For each of an export's new rows, by index, the stored transaction that it replaces: the row of a PDF
     statement, when a CSV has the same transaction with more details, or a fetched one."""
-    from_pdf: dict[int, sqlite3.Row] = {}
     pendings = pending_fingerprints(rows)
-    if not _is_statement_pdf(rows):
-        statements = belfius_statements.StatementMatcher()
-        for stored in db.execute(
-            f"""
-            SELECT id, booking_date, value_date, source_amount_cents, category_source, source_json FROM transactions
-            WHERE account_id = ? AND {IS_STATEMENT_PDF_SQL} ORDER BY id
-            """,
-            (account_id,),
-        ):
-            statements.add(
-                stored, stored["booking_date"], stored["value_date"], stored["source_amount_cents"],
-                json.loads(stored["source_json"]),
-            )
-        for index, (row, pending) in enumerate(zip(rows, pendings)):
-            if _is_known(transaction_fingerprint(row), pending, existing):
-                continue
-            found = statements.take(row["_booking_date"], _row_value_date(row), int(row["_amount_cents"]), row)
-            if found is not None:
-                from_pdf[index] = found
+    from_pdf = _statement_pdf_rows(db, account_id, rows, existing)
     waiting: dict[tuple[str, int], list[sqlite3.Row]] = {}
     for stored in db.execute(
         f"""
-        SELECT id, value_date, source_amount_cents, category_source, counterparty_iban, merchant FROM transactions
+        SELECT id, value_date, source_amount_cents, category_source, counterparty_iban, merchant, fingerprint FROM transactions
         WHERE account_id = ? AND {IS_FETCHED_SQL} ORDER BY id
         """,
         (account_id,),
@@ -813,6 +831,10 @@ def _replaced_transactions(
     }
 
 
+def _from_statement_pdf(stored: sqlite3.Row) -> bool:
+    return stored["fingerprint"].startswith(belfius_statements.FINGERPRINT_PREFIX)
+
+
 def _take_over(
     db: sqlite3.Connection, stored: sqlite3.Row, account_type: str, import_id: int, row: dict[str, str],
     fingerprint: str, match: Any,
@@ -821,17 +843,23 @@ def _take_over(
     and full texts.
 
     The transaction stays the same one, with its note, follow-up and bookings. Its category changes only when a rule
-    decides it and it wasn't set by hand. A PDF statement's balance stays: the bank printed it, a CSV's is rebuilt."""
+    decides it and it wasn't set by hand. A PDF statement's row also keeps its import, its place and the balance the
+    bank printed: undoing the CSV leaves it there."""
+    if not _from_statement_pdf(stored):
+        db.execute(
+            "UPDATE transactions SET import_id = ?, row_number = ?, booking_date = ?, balance_date = ?, balance_cents = ? "
+            "WHERE id = ?",
+            (
+                import_id, int(row["_row_number"]), row["_booking_date"], row["_booking_date"],
+                int(row["_balance_cents"]) if row["_balance_cents"] else None, stored["id"],
+            ),
+        )
     db.execute(
-        f"""
-        UPDATE transactions SET import_id = ?, row_number = ?, booking_date = ?, balance_date = ?,
-               balance_cents = CASE WHEN {IS_STATEMENT_PDF_SQL} THEN balance_cents ELSE ? END,
-               merchant = ?, description = ?, counterparty_iban = ?, reference = ?, source_json = ?, fingerprint = ?
+        """
+        UPDATE transactions SET merchant = ?, description = ?, counterparty_iban = ?, reference = ?, source_json = ?, fingerprint = ?
         WHERE id = ?
         """,
         (
-            import_id, int(row["_row_number"]), row["_booking_date"], row["_booking_date"],
-            int(row["_balance_cents"]) if row["_balance_cents"] else None,
             row.get("Naam tegenpartij", ""), row.get("Vrije mededeling") or row.get("Omschrijving", ""),
             row.get("rekeningnummer tegenpartij", "").replace(" ", "").upper(), row.get("gestructureerde mededeling", ""),
             json.dumps({key: value for key, value in row.items() if not key.startswith("_")}, ensure_ascii=False),
@@ -858,6 +886,7 @@ def commit_import(
     inserted = 0
     duplicates = 0
     taken_over = 0
+    completed = 0  # of those, the rows that stay with their PDF statement's import
     fetched = bool(staged.get("fetched"))
     now = datetime.now().astimezone().isoformat()
     with connect(database_path) as db:
@@ -909,6 +938,7 @@ def commit_import(
             if index in replaces:
                 _take_over(db, replaces[index], account_type, import_id, row, fingerprint, match)
                 taken_over += 1
+                completed += _from_statement_pdf(replaces[index])
                 continue
             try:
                 db.execute(
@@ -951,7 +981,7 @@ def commit_import(
                 duplicates += 1
         db.execute(
             "UPDATE imports SET inserted_count = ?, duplicate_count = ? WHERE id = ?",
-            (inserted + taken_over, duplicates, import_id),
+            (inserted + taken_over - completed, duplicates + completed, import_id),
         )
         # An export is complete for its period, so a fetched transaction in it that found no row may be a double.
         # One valued shortly before its end may still be booked later.

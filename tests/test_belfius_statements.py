@@ -151,6 +151,53 @@ class BelfiusStatementTests(unittest.TestCase):
                 _, result = self.import_file(statement(ITEMS))
                 self.assertEqual((result["imported"], result["duplicates_skipped"]), (0, 4))
 
+    def test_early_csv_with_the_first_of_two_equal_payments_in_any_order(self):
+        early, pdf = csv_export(ITEMS[:1], False, "95,00 EUR"), statement(ITEMS)
+        for files in ((early, pdf), (pdf, early)):
+            with self.subTest(first="csv" if files[0] is early else "pdf"):
+                self.tearDown()
+                self.setUp()
+                for contents in files:
+                    self.import_file(contents)
+                self.assertEqual(self.account()["balance_check"], {"gaps": [], "unchecked": 0})
+                self.assertEqual(self.account()["latest_balance"], "1088.00")
+                self.import_file(csv_export(ITEMS), "export.csv")
+                self.assertEqual(len(self.rows()), 4)
+                self.assertEqual(self.account()["balance_check"], {"gaps": [], "unchecked": 0})
+
+    def test_a_csv_without_final_balance_continues_from_the_printed_ones(self):
+        december = (266, "04-12-2026", "04-12-2026", "-   18,00", FEE)
+        september = (200, "10-09-2026", "10-09-2026", "+  500,00", FEE)
+        for earlier in ([], [september]):
+            with self.subTest(earlier=len(earlier)):
+                self.tearDown()
+                self.setUp()
+                if earlier:
+                    self.import_file(csv_export(earlier, True, "500,00 EUR"), "export.csv")
+                self.import_file(statement(ITEMS))
+                rows = [csv_row(item) for item in reversed([*ITEMS, december])]
+                self.import_file(belfius_csv(rows, ""), "export.csv")
+                self.assertEqual(self.rows()[-1]["balance_cents"], 107000)
+                self.assertEqual(self.account()["latest_balance"], "1070.00")
+
+    def test_an_older_csv_of_part_of_a_day_keeps_the_order(self):
+        later = (266, "06-11-2026", "06-11-2026", "-   20,00", SHOP)
+        self.import_file(statement([*ITEMS, later], closing="+1.068,00"))
+        self.import_file(csv_export(ITEMS, False), "export.csv")
+        self.assertEqual(self.account()["latest_balance"], "1068.00")
+        self.assertEqual(self.account()["balance_check"], {"gaps": [], "unchecked": 0})
+
+    def test_undoing_the_csv_leaves_the_statements_transactions(self):
+        self.import_file(statement(ITEMS))
+        with core.connect(self.database) as db:
+            db.execute("UPDATE transactions SET note = 'checked'")
+        self.import_file(csv_export(ITEMS), "export.csv")
+        newest = max(record["id"] for record in core.import_history(self.database, "personal"))
+        self.assertEqual(core.undo_import(self.database, newest)["removed_transactions"], 0)
+        self.assertEqual([row["note"] for row in self.rows()], ["checked"] * 4)
+        _, result = self.import_file(statement(ITEMS))
+        self.assertEqual((result["imported"], result["duplicates_skipped"]), (0, 4))
+
     def test_names_a_counterparty_known_from_earlier_transactions(self):
         self.import_file(csv_export(ITEMS), "export.csv")
         december = [(266, "04-12-2026", "04-12-2026", "+1.000,00", [SALARY[0], "december NAAR BE00 0000 0000 0101 JAN PEETERS"])]
