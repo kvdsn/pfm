@@ -578,7 +578,7 @@ export function ChildSupportSection({
       {!editing && error && <p className="recurring-error" role="alert">{error}</p>}
       {data && bases.length > 0 && data.months.length > 0 && !editing && (
         <div className="table-scroll">
-          <table className="rules-table plan-table" aria-label="Child support months">
+          <table className="rules-table plan-table child-support-months" aria-label="Child support months">
             <thead>
               <tr>
                 <th>Month</th>

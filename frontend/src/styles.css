@@ -562,6 +562,7 @@ button.plan-tile:focus-visible { outline: 2px solid var(--accent); outline-offse
 .plan-table tr.plan-booked td.numeric.negative, .plan-table tr.plan-booked td.numeric.positive { color: var(--muted); }
 .plan-form { margin-top: 8px; max-width: 760px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .plan-table input.child-support-count { width: 48px; text-align: right; }
+@media (max-width: 1024px) { .child-support-months th, .child-support-months td.nowrap, .child-support-months td .muted { white-space: normal; } }
 .child-support-form { grid-template-columns: minmax(0, 1fr); }
 .child-support-form .plan-buffer .plan-buffer-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-items: start; }
 .child-support-form .plan-buffer .plan-buffer-row > .btn { align-self: end; justify-self: start; }
