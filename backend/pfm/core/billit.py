@@ -68,12 +68,12 @@ def parse_login(stored: str) -> tuple[str, Optional[int]]:
         raise BillitError("The Keychain entry doesn't hold a Billit API key.") from None
 
 
-def client(key: str, party: Optional[int] = None) -> Get:
-    """A function that GETs a Billit URL and returns its JSON."""
+def client(key: str, party: Optional[int] = None, paths: tuple[str, ...] = PATHS) -> Get:
+    """A function that GETs a Billit URL and returns its JSON. The app itself never passes other `paths`."""
     opener = urllib.request.build_opener(_NoRedirects)
 
     def get(url: str) -> Any:
-        if url.partition("?")[0] not in {API + path for path in PATHS}:
+        if url.partition("?")[0] not in {API + path for path in paths}:
             raise BillitError("Refused: that is not an address the app may use at Billit.")
         headers = {"ApiKey": key, "Accept": "application/json", "User-Agent": "bank-import"}
         if party is not None:
