@@ -44,7 +44,7 @@ A local-only personal finance manager: it imports bank and card exports, categor
   - `core/billit.py`: the read-only client for Billit (GET, two paths) and the mapping to KBC-shaped rows. `core/billit_texts.py` rewrites Billit's texts to the wording of the banks' exports, which rules, `describe.py` and `refresh_card_settlements` read. `stage_fetched` in `core/imports.py` stages what is new; `scripts/billit_trial.py` compares Billit with exports.
   - `core/source_files.py`: copies of imported files, in the backup folder. A failed copy is never fatal.
 - **`core/statements.py`:** card statements and `refresh_card_settlements`. `statement_rows` replays its carried-credit logic for display; keep the two in sync.
-- **`core/child_support.py`:** child support: payees and their bases, the health index (Statbel's figures, downloaded only on the owner's click, or typed in by hand), the monthly schedule (each base indexed every 1, 3, 6 or 12 months) with actuals, and the indexed amounts a linked recurring item pays in the forecast.
+- **`core/child_support.py`:** child support: payees, their bases and extras (a price times a count per month, unindexed), the health index (Statbel's figures, downloaded only on the owner's click, or typed in by hand), the monthly schedule (each base indexed every 1, 3, 6 or 12 months) with actuals, and the indexed amounts a linked recurring item pays in the forecast.
 - **Transactions and categories:**
   - `core/describe.py`: raw bank texts to a merchant and one detail line.
   - `core/rules.py`: matching, impact preview, and save, apply and delete.

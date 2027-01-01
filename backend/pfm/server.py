@@ -302,6 +302,22 @@ class ChildSupportBaseCreate(BaseModel):
     amounts: dict[int, Union[str, int, float]] = Field(min_length=1)
 
 
+class ChildSupportExtraCreate(BaseModel):
+    payee_id: int
+    label: str = Field(min_length=1, max_length=80)
+    price: Union[str, int, float]
+    default_count: int
+    start_month: str
+
+
+class ChildSupportExtraEnd(BaseModel):
+    end_month: Optional[str]  # null: no last month
+
+
+class ChildSupportExtraCount(BaseModel):
+    count: Optional[int]  # null: back to the default
+
+
 class HealthIndexInput(BaseModel):
     value: Union[str, int, float]
 
@@ -678,6 +694,26 @@ def create_app(database_path: Optional[Path] = None, frontend_dist: Path = FRONT
     @app.delete("/api/child-support/bases/{base_id}")
     def delete_child_support_base(base_id: int) -> dict[str, str]:
         core.delete_base(database_path, base_id)
+        return {"status": "deleted"}
+
+    @app.post("/api/child-support/extras", status_code=201)
+    def post_child_support_extra(payload: ChildSupportExtraCreate) -> dict[str, Any]:
+        return core.add_extra(
+            database_path, payload.payee_id, payload.label, payload.price, payload.default_count, payload.start_month
+        )
+
+    @app.patch("/api/child-support/extras/{extra_id}")
+    def patch_child_support_extra(extra_id: int, payload: ChildSupportExtraEnd) -> dict[str, Any]:
+        return core.end_extra(database_path, extra_id, payload.end_month)
+
+    @app.put("/api/child-support/extras/{extra_id}/counts/{month}")
+    def put_child_support_extra_count(extra_id: int, month: str, payload: ChildSupportExtraCount) -> dict[str, str]:
+        core.set_extra_count(database_path, extra_id, month, payload.count)
+        return {"status": "saved"}
+
+    @app.delete("/api/child-support/extras/{extra_id}")
+    def delete_child_support_extra(extra_id: int) -> dict[str, str]:
+        core.delete_extra(database_path, extra_id)
         return {"status": "deleted"}
 
     @app.get("/api/health-index")

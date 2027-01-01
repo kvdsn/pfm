@@ -454,3 +454,59 @@ class SharedPayeeTests(ChildSupportFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExtraTests(ChildSupportFixture):
+    def setUp(self):
+        super().setUp()
+        self.base(start="2026-09", reference="2026-08")
+        self.swimming = core.add_extra(self.database, self.payee["id"], "Swimming", "12,50", 4, "2026-10")["id"]
+
+    def row(self, month):
+        return self.month(month)["rows"][0]
+
+    def test_extras_come_on_top_unindexed_from_their_start_month(self):
+        self.assertEqual((self.row("2026-09")["amount"], self.row("2026-09")["extras"]), (25000, []))
+        october = self.row("2026-10")
+        self.assertEqual((october["indexed"], october["amount"]), (25110, 30110))  # 250 * 114.5 / 114, plus 4 * 12.50
+
+    def test_a_months_own_count_and_back_to_the_default(self):
+        core.set_extra_count(self.database, self.swimming, "2026-10", 0)
+        self.assertEqual(self.row("2026-10")["amount"], 25110)
+        self.assertEqual(self.row("2026-11")["extras"][0]["count"], 4)
+        core.set_extra_count(self.database, self.swimming, "2026-10", 5)
+        self.assertEqual(self.row("2026-10")["extras"], [{"extra_id": self.swimming, "count": 5, "own": True, "amount": 6250}])
+        core.set_extra_count(self.database, self.swimming, "2026-10", None)
+        self.assertFalse(self.row("2026-10")["extras"][0]["own"])
+
+    def test_a_last_month_keeps_earlier_months(self):
+        core.end_extra(self.database, self.swimming, "2026-11")
+        self.assertEqual([len(self.row(month)["extras"]) for month in ("2026-10", "2026-11", "2026-12")], [1, 1, 0])
+        with self.assertRaises(ValueError):
+            core.end_extra(self.database, self.swimming, "2026-09")
+
+    def test_the_forecast_pays_the_extras_with_the_linked_item(self):
+        item = core.add_recurring(self.database, "personal", "Co-parent", "monthly", -250, "2026-08-05", today=TODAY)
+        core.update_payee(self.database, self.payee["id"], {"recurring_item_id": item["id"]})
+        core.set_extra_count(self.database, self.swimming, "2026-12", 2)
+        for month in ("2026-11", "2026-12"):
+            line = self.lines("personal", month, "recurring")[0]
+            self.assertEqual(line["amount"], format_money(-self.row(month)["amount"]))
+
+    def test_endpoints_validation_and_deleting(self):
+        url = "/api/child-support/extras"
+        good = {"payee_id": self.payee["id"], "label": "Judo", "price": "10", "default_count": 4, "start_month": "2026-10"}
+        for change in ({"label": " "}, {"price": "0"}, {"default_count": 32}, {"default_count": -1}, {"start_month": "x"}):
+            self.assertEqual(self.client.post(url, json={**good, **change}).status_code, 400, change)
+        self.assertEqual(self.client.post(url, json={**good, "payee_id": 99}).status_code, 404)
+        made = self.client.post(url, json=good)
+        self.assertEqual((made.status_code, made.json()["price"]), (201, "10.00"))
+        one = f"{url}/{made.json()['id']}"
+        self.assertEqual(self.client.put(f"{one}/counts/2026-11", json={"count": 3}).status_code, 200)
+        self.assertEqual(self.client.put(f"{one}/counts/2026-11", json={"count": 40}).status_code, 400)
+        self.assertEqual(self.client.patch(one, json={"end_month": "2026-12"}).json()["end_month"], "2026-12")
+        self.assertEqual(self.client.delete(one).status_code, 200)
+        self.assertEqual([e["label"] for e in self.client.get("/api/child-support").json()["extras"]], ["Swimming"])
+        core.delete_payee(self.database, self.payee["id"])
+        with core.connect(self.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM child_support_extras").fetchone()[0], 0)

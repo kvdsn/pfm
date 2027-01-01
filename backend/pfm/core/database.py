@@ -221,6 +221,22 @@ CREATE TABLE IF NOT EXISTS child_support_bases (
     created_at TEXT NOT NULL,
     UNIQUE(payee_id, start_month)
 );
+CREATE TABLE IF NOT EXISTS child_support_extras (
+    id INTEGER PRIMARY KEY,
+    payee_id INTEGER NOT NULL REFERENCES child_support_payees(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    price_cents INTEGER NOT NULL CHECK(price_cents > 0),
+    default_count INTEGER NOT NULL CHECK(default_count BETWEEN 0 AND 31),
+    start_month TEXT NOT NULL,
+    end_month TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS child_support_extra_counts (
+    extra_id INTEGER NOT NULL REFERENCES child_support_extras(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    count INTEGER NOT NULL CHECK(count BETWEEN 0 AND 31),
+    PRIMARY KEY(extra_id, month)
+);
 CREATE TABLE IF NOT EXISTS imports (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id),

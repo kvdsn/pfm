@@ -26,8 +26,8 @@ const bases: ChildSupport["bases"] = [
 const month = (overrides: Partial<ChildSupport["months"][number]>): ChildSupport["months"][number] => ({
   month: "2026-10", index_month: "2026-09", index: 114.5, estimated: false,
   rows: [
-    { payee_id: 1, amount: 25000, base_id: 5, index_month: null, state: "ok", missing_month: null },
-    { payee_id: 2, amount: 12000, base_id: 6, index_month: null, state: "ok", missing_month: null },
+    { payee_id: 1, amount: 25000, base_id: 5, indexed: null, extras: [], index_month: null, state: "ok", missing_month: null },
+    { payee_id: 2, amount: 12000, base_id: 6, indexed: null, extras: [], index_month: null, state: "ok", missing_month: null },
   ],
   total: 37000,
   actual: [{ payee_id: 1, expected: "250.00", actual: "0.00", difference: "-250.00", flag: "unpaid" }],
@@ -41,7 +41,7 @@ const recurringItems = [
 beforeEach(() => {
   apiMock.mockReset();
   data = {
-    payees, bases, start: "2026-09", end: "2027-12",
+    payees, bases, extras: [], start: "2026-09", end: "2027-12",
     latest_index_month: "2026-09", latest_index_value: 114.5, trend: 0.0315, index_state: "ok",
     months: [
       month({
@@ -52,8 +52,8 @@ beforeEach(() => {
       month({
         month: "2026-11", index_month: "2026-10", index: 115.03, estimated: true, actual: null,
         rows: [
-          { payee_id: 1, amount: 25100, base_id: 5, index_month: null, state: "ok", missing_month: null },
-          { payee_id: 2, amount: 12057, base_id: 6, index_month: null, state: "ok", missing_month: null },
+          { payee_id: 1, amount: 25100, base_id: 5, indexed: null, extras: [], index_month: null, state: "ok", missing_month: null },
+          { payee_id: 2, amount: 12057, base_id: 6, indexed: null, extras: [], index_month: null, state: "ok", missing_month: null },
         ],
         total: 37157,
       }),
@@ -142,14 +142,39 @@ describe("ChildSupportSection", () => {
   it("names a payee's own index month when it differs from the month's", async () => {
     data.months = [month({
       rows: [
-        { payee_id: 1, amount: 25000, base_id: 5, index_month: "2026-09", state: "ok", missing_month: null },
-        { payee_id: 2, amount: 12000, base_id: 6, index_month: "2026-06", state: "ok", missing_month: null },
+        { payee_id: 1, amount: 25000, base_id: 5, indexed: null, extras: [], index_month: "2026-09", state: "ok", missing_month: null },
+        { payee_id: 2, amount: 12000, base_id: 6, indexed: null, extras: [], index_month: "2026-06", state: "ok", missing_month: null },
       ],
     })];
     await renderSection();
     const cells = within(screen.getByRole("table", { name: "Child support months" })).getAllByRole("cell");
     expect(cells[2].textContent).not.toContain("index");
     expect(cells[3]).toHaveTextContent("index Jun 2026");
+  });
+
+  it("shows a month's extras, saves one month's number and adds an extra", async () => {
+    data.extras = [{ id: 7, payee_id: 1, label: "Swimming", price: "10.00", default_count: 4, start_month: "2026-10", end_month: null }];
+    data.months = [month({
+      rows: [{ payee_id: 1, amount: 29000, base_id: 5, indexed: 25000, extras: [{ extra_id: 7, count: 4, own: false, amount: 4000 }], index_month: "2026-09", state: "ok", missing_month: null }],
+    })];
+    await renderSection();
+    expect(screen.getByRole("table", { name: "Child support months" })).toHaveTextContent("€ 250,00 + € 40,00");
+    const count = screen.getByLabelText("Swimming in Oct 2026");
+    fireEvent.change(count, { target: { value: "x" } });
+    fireEvent.blur(count);
+    expect(calls("PUT")).toHaveLength(0);
+    fireEvent.change(count, { target: { value: "5" } });
+    fireEvent.blur(count);
+    await waitFor(() => expect(calls("PUT")).toEqual([["/api/child-support/extras/7/counts/2026-10", { method: "PUT", json: { count: 5 } }]]));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("New extra name"), { target: { value: "Judo" } });
+    fireEvent.change(screen.getByLabelText("New extra price"), { target: { value: "12,50" } });
+    fireEvent.change(screen.getByLabelText("New extra start month"), { target: { value: "2026-11" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add extra" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Add extra" }));
+    await waitFor(() => expect(calls("POST")).toContainEqual(["/api/child-support/extras", {
+      method: "POST", json: { payee_id: 1, label: "Judo", price: "12,50", default_count: 4, start_month: "2026-11" },
+    }]));
   });
 
   it("sets a new base for every payee in one call, and explains what is missing", async () => {

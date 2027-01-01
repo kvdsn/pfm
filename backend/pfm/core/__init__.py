@@ -11,13 +11,17 @@ from .categories import (
 )
 from .child_support import (
     add_base,
+    add_extra,
     add_payee,
     child_support,
     delete_base,
+    delete_extra,
     delete_payee,
+    end_extra,
     list_health_index,
     list_payees,
     refresh_health_index,
+    set_extra_count,
     set_health_index,
     update_payee,
 )

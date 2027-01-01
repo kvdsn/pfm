@@ -133,8 +133,9 @@ A section on the Forecast page's **Inputs** tab shows, month by month, what you 
 
 - **Payees:** any number, each with a label you type in, all paid from Personal. The UI is built for two.
 - **Bases:** each payee's amount from a start month on, with a reference index month (the month before the start month by default). A new base applies from its start month; earlier ones stay as history. Each base is indexed every month (the default), 3, 6 or 12 months, counted from its start month; the amount stays the same in between. At each indexation the amount is the base in force × the health index of the month before ÷ the reference index, rounded to the cent.
+- **Extras:** something paid on top of a payee's indexed amount, such as lessons: a price × how many times a month, from a start month on. Extras are never indexed. Each month counts the default number until you change it in the table of months; an empty field goes back to the default. A last month stops an extra and keeps the earlier months; for a new price, stop it and add a new one.
 - **Health index:** Statbel's figures (base 2013 = 100) download only when you click **Update health index**; nothing of yours is sent. A figure can always be typed in by hand, and a downloaded figure replaces a typed one for the same month. Months whose figure isn't published yet are estimated: the last known index grown by its yearly trend, marked as estimated.
-- **Forecast:** a payee linked to a confirmed recurring payment of Personal pays the indexed amounts from the payee's first base on, keeping the payment's category, day of month and cadence. Payees without a link show in the section but don't change the forecast.
+- **Forecast:** a payee linked to a confirmed recurring payment of Personal pays the indexed amounts, extras included, from the payee's first base on, keeping the payment's category, day of month and cadence. Payees without a link show in the section but don't change the forecast.
 - **Actuals:** each past month shows what the linked payment actually paid, flagging nothing paid or a difference of a euro or more.
 
 ### Forecast vs reality

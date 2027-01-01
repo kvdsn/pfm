@@ -3,7 +3,8 @@
 Each base is indexed every 1, 3, 6 or 12 months, counted from its start month, and the amount stays
 the same in between. At an indexation the amount is the base amount times the health index of the
 month before (the latest published when the payment is made) over the base's reference index,
-rounded to the cent. Statbel's figures are downloaded only
+rounded to the cent. Extras (a price times a count, such as lessons) come on top and are never
+indexed. Statbel's figures are downloaded only
 when the owner clicks for them; nothing of the owner's is sent along, and a figure can always be
 typed in by hand instead.
 """
@@ -415,6 +416,112 @@ def add_base(
         return [_base_dict(row, labels) for row in created]
 
 
+# --- Extras --------------------------------------------------------------------------------
+
+def _check_count(count: int) -> int:
+    if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 31:
+        raise ValueError("The number of times must be a whole number from 0 to 31")
+    return count
+
+
+def _extra_row(db: sqlite3.Connection, extra_id: int) -> sqlite3.Row:
+    row = db.execute("SELECT * FROM child_support_extras WHERE id = ?", (extra_id,)).fetchone()
+    if row is None:
+        raise LookupError("Extra not found")
+    return row
+
+
+def _extra_dict(row: Union[sqlite3.Row, dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "id": row["id"], "payee_id": row["payee_id"], "label": row["label"], "price": format_money(row["price_cents"]),
+        "default_count": row["default_count"], "start_month": row["start_month"], "end_month": row["end_month"],
+    }
+
+
+def _extras(db: sqlite3.Connection) -> dict[int, list[dict[str, Any]]]:
+    """Per payee, its extras in the order they were added, each with its months' own `counts`."""
+    counts: dict[int, dict[str, int]] = {}
+    for row in db.execute("SELECT extra_id, month, count FROM child_support_extra_counts"):
+        counts.setdefault(row["extra_id"], {})[row["month"]] = row["count"]
+    extras: dict[int, list[dict[str, Any]]] = {}
+    for row in db.execute("SELECT * FROM child_support_extras ORDER BY id"):
+        extras.setdefault(row["payee_id"], []).append({**dict(row), "counts": counts.get(row["id"], {})})
+    return extras
+
+
+def _month_extras(extras: list[dict[str, Any]], month: str) -> list[dict[str, Any]]:
+    """What a payee's extras come to in a month: the month's own count, or else the default."""
+    found = []
+    for extra in extras:
+        if month < extra["start_month"] or (extra["end_month"] is not None and month > extra["end_month"]):
+            continue
+        count = extra["counts"].get(month, extra["default_count"])
+        found.append({
+            "extra_id": extra["id"], "count": count, "own": month in extra["counts"],
+            "amount": count * extra["price_cents"],
+        })
+    return found
+
+
+def add_extra(
+    database_path: Path, payee_id: int, label: str, price: Union[str, int, float], default_count: int, start_month: str,
+) -> dict[str, Any]:
+    """Add something paid on top of a payee's indexed amount: a price, and how many times a month by default."""
+    name = " ".join((label or "").split())
+    if not name:
+        raise ValueError("Enter a name for the extra")
+    if len(name) > 80:
+        raise ValueError("The name is too long (at most 80 characters)")
+    _require_month(start_month, "Start month")
+    _check_count(default_count)
+    cents = parse_money(str(price))
+    if cents <= 0:
+        raise ValueError("The price must be above zero")
+    with connect(database_path) as db:
+        _payee_row(db, payee_id)
+        cursor = db.execute(
+            """
+            INSERT INTO child_support_extras(payee_id, label, price_cents, default_count, start_month, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (payee_id, name, cents, default_count, start_month, _now()),
+        )
+        return _extra_dict(_extra_row(db, int(cursor.lastrowid)))
+
+
+def end_extra(database_path: Path, extra_id: int, end_month: Optional[str]) -> dict[str, Any]:
+    """Set an extra's last month, or clear it with None. Earlier months keep their amounts."""
+    with connect(database_path) as db:
+        row = _extra_row(db, extra_id)
+        if end_month is not None and _require_month(end_month, "Last month") < row["start_month"]:
+            raise ValueError("The last month cannot be before the start month")
+        db.execute("UPDATE child_support_extras SET end_month = ? WHERE id = ?", (end_month, extra_id))
+        return _extra_dict(_extra_row(db, extra_id))
+
+
+def set_extra_count(database_path: Path, extra_id: int, month: str, count: Optional[int]) -> None:
+    """Set how many times an extra counts in one month; None goes back to the default."""
+    _require_month(month, "Month")
+    with connect(database_path) as db:
+        _extra_row(db, extra_id)
+        if count is None:
+            db.execute("DELETE FROM child_support_extra_counts WHERE extra_id = ? AND month = ?", (extra_id, month))
+            return
+        db.execute(
+            """
+            INSERT INTO child_support_extra_counts(extra_id, month, count) VALUES (?, ?, ?)
+            ON CONFLICT(extra_id, month) DO UPDATE SET count = excluded.count
+            """,
+            (extra_id, month, _check_count(count)),
+        )
+
+
+def delete_extra(database_path: Path, extra_id: int) -> None:
+    with connect(database_path) as db:
+        _extra_row(db, extra_id)
+        db.execute("DELETE FROM child_support_extras WHERE id = ?", (extra_id,))
+
+
 def delete_base(database_path: Path, base_id: int) -> None:
     with connect(database_path) as db:
         if db.execute("SELECT 1 FROM child_support_bases WHERE id = ?", (base_id,)).fetchone() is None:
@@ -442,10 +549,11 @@ def _index_month(base: dict[str, Any], number: int) -> str:
 
 
 def _payee_month(payee: dict[str, Any], bases: dict[int, list[dict[str, Any]]], number: int,
-                 values: dict[str, float], trend: Optional[float]) -> dict[str, Any]:
-    """One payee's row of a schedule month: the base in force and the indexed amount in cents."""
+                 values: dict[str, float], trend: Optional[float], extras: list[dict[str, Any]]) -> dict[str, Any]:
+    """One payee's row of a schedule month: the base in force, and the indexed amount plus extras in cents."""
     row: dict[str, Any] = {
         "payee_id": payee["id"], "amount": None, "base_id": None, "index_month": None,
+        "indexed": None, "extras": [],
         "state": "no_base", "missing_month": None,
     }
     base = _base_in_force(bases.get(payee["id"], []), number)
@@ -460,7 +568,9 @@ def _payee_month(payee: dict[str, Any], bases: dict[int, list[dict[str, Any]]], 
     if reference not in values:
         row["state"], row["missing_month"] = "reference_missing", reference
         return row
-    row["amount"], row["state"] = _indexed_cents(base["amount_cents"], figure, values[reference]), "ok"
+    row["indexed"], row["state"] = _indexed_cents(base["amount_cents"], figure, values[reference]), "ok"
+    row["extras"] = _month_extras(extras, month_key(number))
+    row["amount"] = row["indexed"] + sum(extra["amount"] for extra in row["extras"])
     return row
 
 
@@ -472,9 +582,10 @@ def monthly_schedule(db: sqlite3.Connection, start: str, end: str) -> tuple[list
     payees, bases = _payees_and_bases(db)
     values = _index_values(db)
     trend = _trend(values)
+    extras = _extras(db)
     months: list[dict[str, Any]] = []
     for number in range(month_number(start), month_number(end) + 1):
-        rows = [_payee_month(payee, bases, number, values, trend) for payee in payees]
+        rows = [_payee_month(payee, bases, number, values, trend, extras.get(payee["id"], [])) for payee in payees]
         used = {row["index_month"] for row in rows if row["index_month"] is not None}
         index_month = used.pop() if len(used) == 1 else month_key(number - 1)
         figure, estimated = _index_for(values, trend, index_month)
@@ -590,6 +701,7 @@ def child_support(
                 _base_dict(base, labels)
                 for rows in bases.values() for base in sorted(rows, key=lambda b: (b["start_month"], b["id"]))
             ],
+            "extras": [_extra_dict(extra) for rows in _extras(db).values() for extra in rows],
             "start": start, "end": end,
             "latest_index_month": latest_month,
             "latest_index_value": values[latest_month] if latest_month else None,
@@ -601,7 +713,7 @@ def child_support(
 # --- The forecast -------------------------------------------------------------------------
 
 def forecast_amounts(db: sqlite3.Connection, last_month: str) -> dict[int, dict[str, Any]]:
-    """Per linked recurring item, the indexed amounts the forecast should use.
+    """Per linked recurring item, the indexed amounts plus extras the forecast should use.
 
     Each entry holds the payee's first base month and the cents (negative: an expense) for every month
     from there to `last_month` that can be computed. A month that can't be computed (a missing index
@@ -613,6 +725,7 @@ def forecast_amounts(db: sqlite3.Connection, last_month: str) -> dict[int, dict[
         return {}
     values = _index_values(db)
     trend = _trend(values)
+    extras = _extras(db)
     result: dict[int, dict[str, Any]] = {}
     for payee in payees:
         rows = bases.get(payee["id"], [])
@@ -622,12 +735,8 @@ def forecast_amounts(db: sqlite3.Connection, last_month: str) -> dict[int, dict[
         entry = result.setdefault(payee["recurring_item_id"], {"start": first, "amounts": {}})
         entry["start"] = min(entry["start"], first)
         for number in range(first, month_number(last_month) + 1):
-            base = _base_in_force(rows, number)
-            if base is None or base["reference_month"] not in values:
+            row = _payee_month(payee, bases, number, values, trend, extras.get(payee["id"], []))
+            if row["amount"] is None:
                 continue
-            figure, _ = _index_for(values, trend, _index_month(base, number))
-            if figure is None:
-                continue
-            cents = -_indexed_cents(base["amount_cents"], figure, values[base["reference_month"]])
-            entry["amounts"][number] = entry["amounts"].get(number, 0) + cents
+            entry["amounts"][number] = entry["amounts"].get(number, 0) - row["amount"]
     return result

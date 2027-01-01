@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ChildSupport, ChildSupportBase, ChildSupportMonth, ChildSupportPayee, RecurringItem } from "./types";
+import type { ChildSupport, ChildSupportBase, ChildSupportExtra, ChildSupportMonth, ChildSupportPayee, RecurringItem } from "./types";
 import { api, errorMessage } from "./api";
 import { money } from "./format";
 
@@ -16,6 +16,35 @@ const INTERVALS: Record<number, string> = { 1: "Every month", 3: "Every 3 months
 
 type BaseDraft = { start: string; reference: string; every: number; note: string; amounts: Record<number, string> };
 const emptyBase: BaseDraft = { start: "", reference: "", every: 1, note: "", amounts: {} };
+
+type ExtraDraft = { payeeId: string; label: string; price: string; count: string; start: string };
+const emptyExtra: ExtraDraft = { payeeId: "", label: "", price: "", count: "4", start: "" };
+
+/** A whole number of times a month, or null when the text isn't one. */
+const parseCount = (text: string) => (/^\d{1,2}$/.test(text.trim()) && Number(text) <= 31 ? Number(text) : null);
+
+/** One month's count of an extra, saved on Enter or when the field is left; empty goes back to the default. */
+function CountInput({ label, count, disabled, onSave }: {
+  label: string; count: number; disabled: boolean; onSave: (count: number | null) => void;
+}) {
+  const [text, setText] = useState(String(count));
+  const valid = text.trim() === "" || parseCount(text) !== null;
+  const save = () => {
+    if (!valid || text.trim() === String(count)) return;
+    onSave(text.trim() === "" ? null : parseCount(text));
+  };
+  return (
+    <input
+      type="text" inputMode="numeric" className="child-support-count"
+      aria-label={label} aria-invalid={!valid} disabled={disabled}
+      title={valid ? undefined : "Enter a whole number from 0 to 31"}
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => { if (event.key === "Enter") save(); }}
+    />
+  );
+}
 
 /** What one payee's cell of the monthly table says, and which month's figure is missing. */
 function amountText(row: ChildSupportMonth["rows"][number]): string {
@@ -104,6 +133,7 @@ export function ChildSupportSection({
   const [refreshNote, setRefreshNote] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [newBase, setNewBase] = useState<BaseDraft>(emptyBase);
+  const [newExtra, setNewExtra] = useState<ExtraDraft>(emptyExtra);
   const [manual, setManual] = useState({ month: "", value: "" });
 
   const load = useCallback(async () => {
@@ -194,6 +224,46 @@ export function ChildSupportSection({
     }, "Could not remove the base");
   };
 
+  const addExtra = () => {
+    const payeeId = newExtra.payeeId || String(data?.payees[0]?.id ?? "");
+    const count = parseCount(newExtra.count);
+    if (payeeId === "") return setError("Add a payee first.");
+    if (newExtra.label.trim() === "") return setError("Enter a name for the extra.");
+    if (newExtra.price.trim() === "") return setError("Enter the price of the extra.");
+    if (count === null) return setError("Enter how many times a month, from 0 to 31.");
+    if (newExtra.start.trim() === "") return setError("Enter the start month of the extra.");
+    void run(async () => {
+      await api<ChildSupportExtra>("/api/child-support/extras", {
+        method: "POST",
+        json: {
+          payee_id: Number(payeeId), label: newExtra.label.trim(), price: newExtra.price.trim(),
+          default_count: count, start_month: newExtra.start.trim(),
+        },
+      });
+      setNewExtra(emptyExtra);
+      onNotice("Added the extra.");
+    }, "Could not add the extra");
+  };
+  const endExtra = (extra: ChildSupportExtra) => {
+    const month = window.prompt(`Last month of “${extra.label}” (YYYY-MM). Leave empty for no last month.`, extra.end_month ?? today.slice(0, 7));
+    if (month === null) return;
+    return run(async () => {
+      await api(`/api/child-support/extras/${extra.id}`, { method: "PATCH", json: { end_month: month.trim() || null } });
+      onNotice("Saved the last month.");
+    }, "Could not save the last month");
+  };
+  const deleteExtra = (extra: ChildSupportExtra) => {
+    if (!window.confirm(`Delete extra “${extra.label}” from every month, also past ones? To stop it, set its last month instead.`)) return;
+    return run(async () => {
+      await api(`/api/child-support/extras/${extra.id}`, { method: "DELETE" });
+      onNotice("Deleted the extra.");
+    }, "Could not delete the extra");
+  };
+  const saveCount = (extra: ChildSupportExtra, month: string, count: number | null) => run(async () => {
+    await api(`/api/child-support/extras/${extra.id}/counts/${month}`, { method: "PUT", json: { count } });
+    onNotice(`Saved ${extra.label} for ${monthLabel(month)}.`);
+  }, "Could not save the number of times");
+
   const updateIndex = async () => {
     setBusy(true);
     setRefreshNote("");
@@ -228,6 +298,8 @@ export function ChildSupportSection({
 
   const payees = data?.payees ?? [];
   const bases = data?.bases ?? [];
+  const extras = data?.extras ?? [];
+  const payeeLabel = (id: number) => payees.find((payee) => payee.id === id)?.label ?? "";
   const setUp = payees.length > 0 && bases.length > 0;
   const currentMonth = today.slice(0, 7);
   const summaryRow = data?.months.find((month) => month.month === currentMonth)
@@ -382,6 +454,66 @@ export function ChildSupportSection({
             </div>
           </div>
 
+          <h5 className="plan-subheading">Extras</h5>
+          <p className="muted small">
+            Paid on top of a payee's indexed amount, such as lessons: a price times how many times a month. Extras are
+            never indexed. Change one month's number in the table of months.
+          </p>
+          {extras.length > 0 && (
+            <div className="table-scroll">
+              <table className="rules-table plan-table" aria-label="Child support extras">
+                <thead>
+                  <tr><th>Extra</th><th>Payee</th><th className="numeric">Price</th><th className="numeric">Per month</th><th>Start month</th><th>Last month</th><th /></tr>
+                </thead>
+                <tbody>
+                  {extras.map((extra) => (
+                    <tr key={extra.id}>
+                      <td>{extra.label}</td>
+                      <td>{payeeLabel(extra.payee_id)}</td>
+                      <td className="numeric nowrap">{money(extra.price)}</td>
+                      <td className="numeric">{extra.default_count}</td>
+                      <td className="nowrap">{extra.start_month}</td>
+                      <td className="nowrap">{extra.end_month ?? "—"}</td>
+                      <td className="rules-actions">
+                        <button type="button" className="btn sm" aria-label={`Set last month of ${extra.label}`} disabled={busy} onClick={() => void endExtra(extra)}>Set last month</button>
+                        <button type="button" className="btn sm" aria-label={`Delete extra ${extra.label}`} disabled={busy} onClick={() => void deleteExtra(extra)}>Delete extra</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {payees.length > 0 && (
+            <div className="plan-buffer">
+              <div className="plan-buffer-row">
+                <label>Extra
+                  <input type="text" placeholder="Such as swimming lessons" aria-label="New extra name" value={newExtra.label}
+                    onChange={(event) => setNewExtra({ ...newExtra, label: event.target.value })} />
+                </label>
+                <label>Payee
+                  <select aria-label="New extra payee" value={newExtra.payeeId || String(payees[0].id)}
+                    onChange={(event) => setNewExtra({ ...newExtra, payeeId: event.target.value })}>
+                    {payees.map((payee) => <option key={payee.id} value={payee.id}>{payee.label}</option>)}
+                  </select>
+                </label>
+                <label>Price
+                  <input type="text" inputMode="decimal" placeholder="Per time" aria-label="New extra price" value={newExtra.price}
+                    onChange={(event) => setNewExtra({ ...newExtra, price: event.target.value })} />
+                </label>
+                <label>Times a month
+                  <input type="text" inputMode="numeric" aria-label="New extra times a month" value={newExtra.count}
+                    onChange={(event) => setNewExtra({ ...newExtra, count: event.target.value })} />
+                </label>
+                <label>Start month
+                  <input type="text" inputMode="numeric" placeholder="YYYY-MM" aria-label="New extra start month" value={newExtra.start}
+                    onChange={(event) => setNewExtra({ ...newExtra, start: event.target.value })} />
+                </label>
+                <button type="button" className="btn sm" disabled={busy} onClick={addExtra}>Add extra</button>
+              </div>
+            </div>
+          )}
+
           <h5 className="plan-subheading">Health index</h5>
           <p className="muted small">
             Update downloads Statbel's figures; nothing of yours is sent. Type a month's figure in by hand when the
@@ -443,6 +575,7 @@ export function ChildSupportSection({
       {data && !editing && unlinked && (
         <p className="muted small">Payees without a linked recurring payment show here but don't change the forecast.</p>
       )}
+      {!editing && error && <p className="recurring-error" role="alert">{error}</p>}
       {data && bases.length > 0 && data.months.length > 0 && !editing && (
         <div className="table-scroll">
           <table className="rules-table plan-table" aria-label="Child support months">
@@ -450,6 +583,11 @@ export function ChildSupportSection({
               <tr>
                 <th>Month</th>
                 <th>Health index</th>
+                {extras.map((extra) => (
+                  <th key={`extra-${extra.id}`} className="numeric" title={`On top for ${payeeLabel(extra.payee_id)}`}>
+                    {extra.label} <span className="muted">× {money(extra.price)}</span>
+                  </th>
+                ))}
                 {payees.map((payee) => <th key={payee.id} className="numeric">{payee.label}</th>)}
                 <th className="numeric">Total</th>
                 <th>Paid</th>
@@ -464,11 +602,30 @@ export function ChildSupportSection({
                     <span className="muted"> · {monthLabel(month.index_month)}</span>
                     {month.estimated && <> · <span>estimated</span></>}
                   </td>
+                  {extras.map((extra) => {
+                    const entry = month.rows.flatMap((row) => row.extras).find((found) => found.extra_id === extra.id);
+                    return (
+                      <td key={`extra-${extra.id}`} className="numeric">
+                        {entry ? (
+                          <CountInput
+                            key={entry.count}
+                            label={`${extra.label} in ${monthLabel(month.month)}`}
+                            count={entry.count}
+                            disabled={busy}
+                            onSave={(count) => void saveCount(extra, month.month, count)}
+                          />
+                        ) : "—"}
+                      </td>
+                    );
+                  })}
                   {payees.map((payee) => {
                     const row = month.rows.find((entry) => entry.payee_id === payee.id);
                     return (
                       <td key={payee.id} className="numeric nowrap">
                         {row ? amountText(row) : "—"}
+                        {row && row.extras.length > 0 && (
+                          <div className="muted small">{money((row.indexed ?? 0) / 100)} + {money(((row.amount ?? 0) - (row.indexed ?? 0)) / 100)}</div>
+                        )}
                         {row?.index_month && row.index_month !== month.index_month && (
                           <span className="muted"> · index {monthLabel(row.index_month)}</span>
                         )}

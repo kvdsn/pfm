@@ -702,6 +702,17 @@ export type ChildSupportBase = {
   note: string;
 };
 
+/** Something paid on top of a payee's indexed amount, never indexed: a price times a number of times a month. */
+export type ChildSupportExtra = {
+  id: number;
+  payee_id: number;
+  label: string;
+  price: string;
+  default_count: number;
+  start_month: string;
+  end_month: string | null;
+};
+
 /** What one linked payee actually paid in a past month, against the expected amount. */
 export type ChildSupportActual = {
   payee_id: number;
@@ -720,9 +731,13 @@ export type ChildSupportMonth = {
   estimated: boolean;
   rows: {
     payee_id: number;
-    /** The indexed amount in cents; null when the month can't be computed. */
+    /** The indexed amount plus the extras in cents; null when the month can't be computed. */
     amount: number | null;
     base_id: number | null;
+    /** The indexed part of the amount in cents. */
+    indexed: number | null;
+    /** The month's extras; `own` when the month has its own count instead of the default. */
+    extras: { extra_id: number; count: number; own: boolean; amount: number }[];
     /** The month whose index this payee's amount uses; null without a base. */
     index_month: string | null;
     state: "ok" | "no_base" | "index_missing" | "reference_missing";
@@ -737,6 +752,7 @@ export type ChildSupportMonth = {
 export type ChildSupport = {
   payees: ChildSupportPayee[];
   bases: ChildSupportBase[];
+  extras: ChildSupportExtra[];
   start: string;
   end: string;
   latest_index_month: string | null;
